@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TRAPOWA ŻULERKA — Turowy RPG Osiedlowy</title>
+  <style>
+    :root {
+      --bg: #111318;
+      --panel: #1b1f29;
+      --panel-2: #242a38;
+      --ink: #f8fafc;
+      --muted: #9aa5b8;
+      --accent: #facc15;
+      --accent-2: #ef4444;
+      --ok: #22c55e;
+      --info: #38bdf8;
+      --border: #090b0f;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 20% 10%, rgba(250, 204, 21, 0.14), transparent 35%),
+        radial-gradient(circle at 85% 20%, rgba(239, 68, 68, 0.14), transparent 35%),
+        var(--bg);
+      color: var(--ink);
+      font-family: "Trebuchet MS", "Segoe UI", Arial, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 12px;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 1120px;
+      background: var(--panel);
+      border: 4px solid var(--border);
+      border-radius: 14px;
+      box-shadow: 0 12px 0 var(--border), 0 24px 50px rgba(0, 0, 0, 0.65);
+      overflow: hidden;
+    }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 18px;
+      background: #0d1016;
+      border-bottom: 3px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 900;
+      letter-spacing: 0.5px;
+      font-size: 1.15rem;
+    }
+
+    .badge {
+      background: var(--accent);
+      color: #090b0f;
+      border: 2px solid var(--border);
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-size: 0.75rem;
+      font-weight: 900;
+    }
+
+    .hud-stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 0.88rem;
+      font-weight: 700;
+    }
+
+    .pill {
+      background: var(--panel-2);
+      border: 2px solid var(--border);
+      border-radius: 8px;
+      padding: 5px 10px;
+    }
+
+    .pill.gold { color: var(--accent); }
+    .pill.green { color: var(--ok); }
+    .pill.red { color: #f87171; }
+    .pill.blue { color: var(--info); }
+
+    .screen {
+      display: none;
+      padding: 18px;
+    }
+
+    .screen.active {
+      display: block;
+    }
+
+    /* MENU GŁÓWNE */
+    .hero-box {
+      position: relative;
+      border: 4px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      background: #141822;
+      box-shadow: 0 6px 0 var(--border);
+    }
+
+    #menuCanvas {
+      display: block;
+      width: 100%;
+      height: 360px;
+    }
+
+    .hero-overlay {
+      padding: 18px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      background: linear-gradient(180deg, rgba(20,24,34,0.92), rgba(14,17,24,0.98));
+      border-top: 3px solid var(--border);
+    }
+
+    .hero-title h1 {
+      margin: 0 0 6px;
+      font-size: 2rem;
+      text-transform: uppercase;
+      text-shadow: 3px 3px 0 var(--border);
+      color: var(--accent);
+    }
+
+    .hero-title p {
+      margin: 0;
+      color: var(--muted);
+      max-width: 620px;
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    button {
+      cursor: pointer;
+      font-family: inherit;
+      font-weight: 800;
+      border: 3px solid var(--border);
+      border-radius: 9px;
+      padding: 10px 15px;
+      background: var(--panel-2);
+      color: var(--ink);
+      box-shadow: 0 4px 0 var(--border);
+      transition: transform 0.08s ease, background 0.15s ease;
+    }
+
+    button:hover:not(:disabled) {
+      background: #2f3749;
+      transform: translateY(-1px);
+    }
+
+    button:active:not(:disabled) {
+      transform: translateY(3px);
+      box-shadow: 0 1px 0 var(--border);
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    button.primary {
+      background: var(--accent);
+      color: #090b0f;
+    }
+
+    button.primary:hover:not(:disabled) {
+      background: #fde047;
+    }
+
+    button.danger {
+      background: var(--accent-2);
+      color: #fff;
+    }
+
+    button.success {
+      background: var(--ok);
+      color: #090b0f;
+    }
+
+    button.small {
+      padding: 6px 10px;
+      font-size: 0.85rem;
+    }
+
+    /* KREATOR */
+    .creator-grid {
+      display: grid;
+      grid-template-columns: 340px 1fr;
+      gap: 18px;
+    }
+
+    @media (max-width: 860px) {
+      .creator-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      background: var(--panel-2);
+      border: 3px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      box-shadow: 0 5px 0 var(--border);
+    }
+
+    .card h2, .card h3 {
+      margin: 0 0 10px;
+      font-size: 1.08rem;
+      color: var(--accent);
+    }
+
+    .preview-canvas {
+      width: 100%;
+      height: 240px;
+      background: #141923;
+      border: 3px solid var(--border);
+      border-radius: 10px;
+      display: block;
+      margin-bottom: 10px;
+    }
+
+    .field-group {
+      margin-bottom: 12px;
+    }
+
+    .field-group label {
+      display: block;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 5px;
+      font-weight: 700;
+    }
+
+    input[type="text"], select {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: 8px;
+      border: 3px solid var(--border);
+      background: #11151d;
+      color: var(--ink);
+      font-weight: 700;
+      font-family: inherit;
+    }
+
+    .class-cards {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    @media (max-width: 700px) {
+      .class-cards {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .class-option {
+      border: 3px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      background: #151923;
+      cursor: pointer;
+    }
+
+    .class-option.selected {
+      border-color: var(--accent);
+      background: #22293a;
+      box-shadow: 0 0 0 2px var(--accent);
+    }
+
+    .class-option .title {
+      font-weight: 900;
+      color: var(--accent);
+      margin-bottom: 4px;
+    }
+
+    .class-option .desc {
+      font-size: 0.8rem;
+      color: var(--muted);
+      line-height: 1.35;
+    }
+
+    .stat-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 7px 10px;
+      border: 2px solid var(--border);
+      border-radius: 8px;
+      background: #131720;
+      margin-bottom: 8px;
+    }
+
+    .stat-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .stat-val {
+      min-width: 24px;
+      text-align: center;
+      font-weight: 900;
+      color: var(--accent);
+    }
+
+    /* MAPA OSIEDLA */
+    .hub-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    @media (max-width: 820px) {
+      .hub-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .loc-card {
+      background: var(--panel-2);
+      border: 3px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      box-shadow: 0 5px 0 var(--border);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .loc-card.arrested {
+      border-color: var(--accent-2);
+      background: #2a171b;
+    }
+
+    .loc-card p {
+      margin: 0;
+      font-size: 0.86rem;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+
+    .subpanel {
+      background: var(--panel-2);
+      border: 3px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      box-shadow: 0 5px 0 var(--border);
+    }
+
+    .shop-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    .shop-item {
+      background: #141822;
+      border: 2px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .shop-item .name {
+      font-weight: 800;
+      color: var(--ink);
+    }
+
+    .shop-item .meta {
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    /* WALKA */
+    .arena-wrap {
+      position: relative;
+      border: 4px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      background: #151923;
+      box-shadow: 0 6px 0 var(--border);
+    }
+
+    #arenaCanvas {
+      display: block;
+      width: 100%;
+      height: 360px;
+    }
+
+    .hud-bars {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      padding: 12px;
+      background: #11151d;
+      border-top: 3px solid var(--border);
+    }
+
+    @media (max-width: 720px) {
+      .hud-bars {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .fighter-hud {
+      background: var(--panel-2);
+      border: 2px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+    }
+
+    .fighter-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+      font-weight: 800;
+    }
+
+    .beast-badge {
+      display: inline-block;
+      background: #f59e0b;
+      color: #090b0f;
+      border: 2px solid var(--border);
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-size: 0.85rem;
+      font-weight: 900;
+      margin-bottom: 6px;
+    }
+
+    .bar-track {
+      height: 14px;
+      background: #090c11;
+      border: 2px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+      margin-bottom: 6px;
+    }
+
+    .bar-fill.hp {
+      height: 100%;
+      background: linear-gradient(90deg, #dc2626, #22c55e);
+      transition: width 0.25s ease;
+    }
+
+    .bar-fill.stam {
+      height: 100%;
+      background: linear-gradient(90deg, #0284c7, #38bdf8);
+      transition: width 0.25s ease;
+    }
+
+    .combat-actions {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .log-box {
+      margin-top: 12px;
+      background: #0d1016;
+      border: 3px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      max-height: 135px;
+      overflow-y: auto;
+      font-size: 0.86rem;
+      line-height: 1.45;
+    }
+
+    .log-box div {
+      margin-bottom: 4px;
+    }
+
+    .muted {
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="topbar">
+      <div class="brand">
+        <span>TRAPOWA ŻULERKA</span>
+        <span class="badge">2D TUROWY RPG</span>
+      </div>
+      <div class="hud-stats" id="topHud"></div>
+    </div>
+
+    <!-- EKRAN STARTOWY -->
+    <section class="screen active" id="screen-menu">
+      <div class="hero-box">
+        <canvas id="menuCanvas" width="1060" height="360"></canvas>
+        <div class="hero-overlay">
+          <div class="hero-title">
+            <h1>Trapowa Żulerka</h1>
+            <p>
+              Turowy bijatyko-RPG na parkingu pod dyskontem i w ciemnej alejce. Wybierz klasę, rozdaj 10 punktów,
+              przywołuj osiedlowe bestie, zbieraj butelki na kaucję i nie daj się zamknąć na komisariacie.
+            </p>
+          </div>
+          <div class="btn-row">
+            <button class="primary" id="btnNewGame">Nowa gra</button>
+            <button class="success" id="btnContinueGame">Kontynuuj</button>
+            <button class="small" id="btnToggleSound">Dźwięk: WŁ</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- KREATOR POSTACI -->
+    <section class="screen" id="screen-creator">
+      <div class="creator-grid">
+        <div class="card">
+          <h3>Podgląd Zawodnika</h3>
+          <canvas class="preview-canvas" id="creatorCanvas" width="310" height="240"></canvas>
+
+          <div class="field-group">
+            <label>Pseudonim</label>
+            <input type="text" id="inpName" maxlength="18" value="Szybki Sławek" />
+          </div>
+
+          <div class="field-group">
+            <label>Kolor dresu</label>
+            <select id="selTracksuit">
+              <option value="#2563eb">Niebieski dresik</option>
+              <option value="#dc2626">Czerwony ortalion</option>
+              <option value="#16a34a">Zielony osiedlowiec</option>
+              <option value="#9333ea">Fioletowy trap</option>
+              <option value="#eab308">Żółty kanarek</option>
+            </select>
+          </div>
+
+          <div class="field-group">
+            <label>Kolor pasków</label>
+            <select id="selStripes">
+              <option value="#ffffff">Białe paski</option>
+              <option value="#facc15">Złote paski</option>
+              <option value="#22d3ee">Neonowe paski</option>
+              <option value="#f97316">Pomarańczowe paski</option>
+            </select>
+          </div>
+
+          <div class="field-group">
+            <label>Czapka / Broda / Okulary</label>
+            <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px;">
+              <select id="selHat">
+                <option value="pompon">Pompon</option>
+                <option value="beanie">Czapka</option>
+                <option value="none">Brak</option>
+              </select>
+              <select id="selBeard">
+                <option value="bushy">Krzaczasta</option>
+                <option value="goatee">Kozia</option>
+                <option value="none">Gładka</option>
+              </select>
+              <select id="selGlasses">
+                <option value="shades">Ciemne</option>
+                <option value="visor">Wizjer</option>
+                <option value="none">Brak</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Wybierz Klasę Postaci</h3>
+          <div class="class-cards" id="classCards"></div>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; margin:12px 0 8px;">
+            <h3 style="margin:0;">Rozdaj Punkty Statystyk</h3>
+            <span class="pill gold" id="freePointsBadge">Pozostało punktów: 10</span>
+          </div>
+          <div id="statsList"></div>
+
+          <div class="btn-row" style="margin-top:14px; justify-content:space-between;">
+            <button id="btnBackToMenu">Wróć do menu</button>
+            <button class="primary" id="btnStartCareer">Wyjdź na osiedle</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MAPA OSIEDLA -->
+    <section class="screen" id="screen-hub">
+      <div class="card" style="margin-bottom:14px;">
+        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
+          <div>
+            <h2 style="margin:0 0 4px;">Mapa Osiedla</h2>
+            <div class="muted" id="hubSummary"></div>
+          </div>
+          <div class="btn-row">
+            <button class="small" id="btnSaveManual">Zapisz grę</button>
+            <button class="small" id="btnHubToMenu">Menu główne</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="hub-grid">
+        <div class="loc-card" id="locParking">
+          <div>
+            <h3>Parking pod Dyskontem</h3>
+            <p id="parkingDesc">Wyjdź na płytę parkingu i zmierz się z kolejnym rywalem w turowym pojedynku 1 na 1.</p>
+          </div>
+          <button class="primary" id="btnFight">Walcz na parkingu</button>
+        </div>
+
+        <div class="loc-card" id="locCommission">
+          <div>
+            <h3>Komisariat</h3>
+            <p>Kaucja po zatrzymaniu wynosi <strong>50 PLN</strong>. Możesz wpłacić z kasy lub wziąć pożyczkę i spłacić ją z nagród za walki.</p>
+          </div>
+          <div class="btn-row">
+            <button class="success small" id="btnBailCash">Wpłać kaucję (50 PLN)</button>
+            <button class="danger small" id="btnBailLoan">Pożyczka na kaucję (+50 PLN długu)</button>
+          </div>
+        </div>
+
+        <div class="loc-card">
+          <div>
+            <h3>Skup Puszek i Butelek</h3>
+            <p>Wymień zebrane butelki na gotówkę. Skup płaci <strong>40 PLN</strong> za każdą butelkę.</p>
+          </div>
+          <button class="success" id="btnSellBottles">Sprzedaj wszystkie butelki</button>
+        </div>
+
+        <div class="loc-card">
+          <div>
+            <h3>Lombard u Pana Mietka</h3>
+            <p>Broń jednoręczna, tarcze z wózka, wzmocnione dresy i cegły. Dwie bronie jednoręczne odblokowują podwójny Szybki Cios!</p>
+          </div>
+          <button id="btnTabPawn">Otwórz Lombard</button>
+        </div>
+
+        <div class="loc-card">
+          <div>
+            <h3>Automat Zwrotny / Monopolowy</h3>
+            <p>Szybki zastrzyk energii, zupka chińska na HP albo ostre sosy podbijające obrażenia na walkę.</p>
+          </div>
+          <button id="btnTabKiosk">Otwórz Automat</button>
+        </div>
+
+        <div class="loc-card">
+          <div>
+            <h3>Siłownia na Trzepaku</h3>
+            <p>Podciąganie, pompki i dźwiganie na rurach. Stałe podbicie statystyk za Kaucję i butelki.</p>
+          </div>
+          <button id="btnTabGym">Otwórz Siłownię</button>
+        </div>
+      </div>
+
+      <div class="subpanel" id="hubSubpanel">
+        <h3 id="subpanelTitle">Tablica Ogłoszeń i Zleceń</h3>
+        <div id="subpanelBody"></div>
+      </div>
+    </section>
+
+    <!-- ARENA WALKI -->
+    <section class="screen" id="screen-combat">
+      <div class="arena-wrap">
+        <canvas id="arenaCanvas" width="1060" height="360"></canvas>
+        <div class="hud-bars">
+          <div class="fighter-hud">
+            <div class="fighter-top">
+              <span id="pHudName">Zawodnik</span>
+              <span id="pHudHpText">100 / 100 HP</span>
+            </div>
+            <div id="beastHudSlot"></div>
+            <div class="bar-track"><div class="bar-fill hp" id="pHpBar" style="width:100%"></div></div>
+            <div style="display:flex; justify-content:space-between; font-size:0.8rem; color:var(--muted);">
+              <span>Kondycja</span>
+              <span id="pHudStamText">100 / 100</span>
+            </div>
+            <div class="bar-track" style="margin-bottom:0;"><div class="bar-fill stam" id="pStamBar" style="width:100%"></div></div>
+          </div>
+
+          <div class="fighter-hud">
+            <div class="fighter-top">
+              <span id="eHudName">Rywal</span>
+              <span id="eHudHpText">100 / 100 HP</span>
+            </div>
+            <div class="bar-track"><div class="bar-fill hp" id="eHpBar" style="width:100%"></div></div>
+            <div style="display:flex; justify-content:space-between; font-size:0.8rem; color:var(--muted);">
+              <span>Kondycja rywala</span>
+              <span id="eHudStamText">100 / 100</span>
+            </div>
+            <div class="bar-track" style="margin-bottom:0;"><div class="bar-fill stam" id="eStamBar" style="width:100%"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="combat-actions" id="combatActions"></div>
+      <div class="log-box" id="combatLog"></div>
+    </section>
+  </div>
+
+  <script>
+    const SAVE_KEY = "trapowa_zulerka_save_v1";
+
+    const CLASSES = {
+      kierownik: {
+        id: "kierownik",
+        name: "Kierownik Spod Sklepu",
+        desc: "Wysoka Bajera i mocna pyskówka z dystansu. Przywołuje wściekłego szopa.",
+        beast: { name: "Wściekły Szop", emoji: "🦝", color: "#94a3b8" },
+        bonus: { bajera: 2, wytrzymalosc: 1 }
+      },
+      recykling: {
+        id: "recykling",
+        name: "Mistrz Recyklingu",
+        desc: "Zwinność, uniki i walka dwiema broniami naraz. Przywołuje bandę gołębi.",
+        beast: { name: "Banda Gołębi", emoji: "🐦", color: "#cbd5e1" },
+        bonus: { zwinnosc: 2, celnosc: 1 }
+      },
+      miotacz: {
+        id:

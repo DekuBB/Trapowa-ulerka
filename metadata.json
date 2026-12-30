@@ -1,0 +1,6 @@
+{
+  "name": "Trapowa Żulerka",
+  "description": "Turowy RPG 2D w stylu Swords and Sandals osadzony na parkingu pod dyskontem i w ciemnej alejce. Twórz postać, walcz dwiema broniami, przywołuj osiedlowe bestie, realizuj zlecenia i podbij dzielnicę.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
