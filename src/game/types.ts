@@ -141,6 +141,10 @@ export interface PlayerState {
   wins: number;
   losses: number;
   noHealWins?: number;
+  totalCrits?: number;
+  activeTitle?: string | null;
+  claimedAchievementIds?: string[];
+  weaponVariants?: Record<string, string>;
   pawnDiscountPct: number;
   sauceActive: boolean;
   ownedItems: string[];
@@ -179,7 +183,10 @@ export type ContractType =
   | 'kaucjomat'
   | 'roast_master'
   | 'dual_frenzy'
-  | 'night_bins';
+  | 'night_bins'
+  | 'timed_rush'
+  | 'crit_king'
+  | 'no_heal_iron';
 
 export interface ContractDef {
   id: string;
@@ -197,6 +204,8 @@ export interface ContractDef {
   streakRequired?: number;
   bottlesTarget?: number;
   debtPayTarget?: number;
+  noStaminaRegen?: boolean;
+  timeLimitSec?: number;
 }
 
 export interface ActiveContract {
@@ -245,6 +254,10 @@ export interface SaveData {
     active: boolean;
     fightsWon: number;
     targetFights: number;
+    noStaminaRegen?: boolean;
+    timeLimitSec?: number;
+    remainingSec?: number;
+    timedChallenge?: boolean;
   };
 }
 
@@ -258,6 +271,8 @@ export interface CombatFloatText {
   scale: number;
   life: number;
   maxLife: number;
+  style?: 'normal' | 'crit' | 'combo';
+  rot?: number;
 }
 
 export interface CombatParticle {
@@ -270,6 +285,7 @@ export interface CombatParticle {
   life: number;
   maxLife: number;
   gravity: number;
+  shape?: 'dot' | 'spark' | 'star';
 }
 
 export interface CombatProjectile {
@@ -354,6 +370,8 @@ export interface CombatResultSummary {
   contractBonusText: string | null;
   streakRemaining: number;
   streakJustCompleted: boolean;
+  timedRemainingSec?: number;
+  timedOut?: boolean;
   message: string;
 }
 

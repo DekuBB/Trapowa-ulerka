@@ -1,10 +1,12 @@
 import React from 'react';
+import { WEAPON_COLOR_VARIANTS } from '../game/data';
 import type { GearItem } from '../game/types';
 
 interface PixelItemIconProps {
   kind: GearItem['visualKind'];
   size?: number;
   className?: string;
+  variantId?: string;
 }
 
 const GLOW_KINDS = new Set<GearItem['visualKind']>([
@@ -20,16 +22,29 @@ export const PixelItemIcon: React.FC<PixelItemIconProps> = ({
   kind,
   size = 28,
   className = '',
+  variantId,
 }) => {
+  const variant =
+    variantId && variantId !== 'default'
+      ? WEAPON_COLOR_VARIANTS.find((v) => v.id === variantId) ?? null
+      : null;
+
   const hasGlow = GLOW_KINDS.has(kind);
-  const glowClass =
-    kind === 'golden_copper'
+  const glowClass = variant
+    ? ''
+    : kind === 'golden_copper'
       ? 'drop-shadow-[0_0_5px_rgba(251,146,60,0.75)]'
       : kind === 'stun_baton'
         ? 'drop-shadow-[0_0_5px_rgba(56,189,248,0.85)]'
         : hasGlow
           ? 'drop-shadow-[0_0_5px_rgba(74,222,128,0.75)]'
           : '';
+
+  const filterStyle = variant
+    ? {
+        filter: `${variant.filterCss} drop-shadow(0 0 4px ${variant.hex}aa)`,
+      }
+    : undefined;
 
   return (
     <svg
@@ -38,6 +53,7 @@ export const PixelItemIcon: React.FC<PixelItemIconProps> = ({
       viewBox="0 0 16 16"
       shapeRendering="crispEdges"
       className={`shrink-0 transition-transform duration-150 ${glowClass} ${className}`}
+      style={filterStyle}
       aria-hidden="true"
     >
       {kind === 'fist' && (

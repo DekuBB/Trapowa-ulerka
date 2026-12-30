@@ -13,6 +13,7 @@ import type {
 export const GAME_CONSTANTS = {
   SAVE_KEY: 'trapowa_zulerka_save_v2',
   UNLOCKS_KEY: 'trapowa_zulerka_unlocks_v1',
+  HALL_OF_FAME_KEY: 'trapowa_zulerka_hall_of_fame_v1',
   BOTTLE_PRICE: 40,
   BAIL_COST: 50,
   STARTING_SKILL_POINTS: 10,
@@ -188,6 +189,150 @@ export const DISTRICT_MEDALS: DistrictMedalDef[] = [
     conditionText: 'Pokonaj 2 bossów dzielnicy',
     color: '#ef4444',
     icon: 'boss',
+  },
+];
+
+export interface WeaponColorVariant {
+  id: string;
+  label: string;
+  hex: string;
+  filterCss: string;
+}
+
+export const WEAPON_COLOR_VARIANTS: WeaponColorVariant[] = [
+  { id: 'default', label: 'Fabryczny', hex: '#94a3b8', filterCss: '' },
+  {
+    id: 'gold',
+    label: 'Złoty Chrom',
+    hex: '#facc15',
+    filterCss: 'sepia(1) saturate(4.2) hue-rotate(6deg) brightness(1.06)',
+  },
+  {
+    id: 'crimson',
+    label: 'Karmazyn',
+    hex: '#ef4444',
+    filterCss: 'sepia(1) saturate(4.6) hue-rotate(-48deg) brightness(0.96)',
+  },
+  {
+    id: 'toxic',
+    label: 'Toksyczny Neon',
+    hex: '#4ade80',
+    filterCss: 'sepia(1) saturate(4.2) hue-rotate(68deg) brightness(1.04)',
+  },
+  {
+    id: 'cobalt',
+    label: 'Kobaltowy',
+    hex: '#38bdf8',
+    filterCss: 'sepia(1) saturate(4.2) hue-rotate(155deg) brightness(1.02)',
+  },
+  {
+    id: 'plasma',
+    label: 'Fioletowy Trap',
+    hex: '#a78bfa',
+    filterCss: 'sepia(1) saturate(4.0) hue-rotate(225deg) brightness(1.02)',
+  },
+];
+
+export interface DistrictAchievementDef {
+  id: string;
+  title: string;
+  desc: string;
+  conditionText: string;
+  metric: 'wins' | 'crits' | 'no_heal' | 'contracts' | 'bosses' | 'level' | 'kaucja';
+  target: number;
+  rewardBottles: number;
+  rewardTitle: string;
+  color: string;
+}
+
+export const DISTRICT_ACHIEVEMENTS: DistrictAchievementDef[] = [
+  {
+    id: 'ach_first_win',
+    title: 'Pierwsza Krew na Parkingu',
+    desc: 'Rozpraw się z pierwszym rywalem pod dyskontem.',
+    conditionText: 'Wygraj 1 walkę',
+    metric: 'wins',
+    target: 1,
+    rewardBottles: 3,
+    rewardTitle: 'Świeżak z Parkingu',
+    color: '#22c55e',
+  },
+  {
+    id: 'ach_brawler',
+    title: 'Postrach Alejki',
+    desc: 'Twój dres budzi respekt między każdym kontenerem.',
+    conditionText: 'Wygraj 5 walk',
+    metric: 'wins',
+    target: 5,
+    rewardBottles: 6,
+    rewardTitle: 'Postrach Alejki',
+    color: '#f97316',
+  },
+  {
+    id: 'ach_crit_master',
+    title: 'Snajper Pięści',
+    desc: 'Potężne krytyki, od których trzęsą się wózki sklepowe.',
+    conditionText: 'Zadaj 3 trafienia krytyczne',
+    metric: 'crits',
+    target: 3,
+    rewardBottles: 5,
+    rewardTitle: 'Król Krytyków',
+    color: '#facc15',
+  },
+  {
+    id: 'ach_no_heal',
+    title: 'Żelazny Żołądek',
+    desc: 'Zwycięstwa bez ratowania się Zupką Chińską.',
+    conditionText: '2 wygrane bez apteczki',
+    metric: 'no_heal',
+    target: 2,
+    rewardBottles: 6,
+    rewardTitle: 'Żelazny Żołądek',
+    color: '#38bdf8',
+  },
+  {
+    id: 'ach_contracts',
+    title: 'Pracoholik spod Dyskontu',
+    desc: 'Tablica Ogłoszeń nie ma przed tobą tajemnic.',
+    conditionText: 'Ukończ 3 zlecenia',
+    metric: 'contracts',
+    target: 3,
+    rewardBottles: 8,
+    rewardTitle: 'Kierownik Zleceń',
+    color: '#a78bfa',
+  },
+  {
+    id: 'ach_boss_slayer',
+    title: 'Łowca Szefów',
+    desc: 'Szefowie parkingu i ochrony oddają ci klucze do bramy.',
+    conditionText: 'Pokonaj 2 bossów',
+    metric: 'bosses',
+    target: 2,
+    rewardBottles: 10,
+    rewardTitle: 'Pogromca Szefów',
+    color: '#ef4444',
+  },
+  {
+    id: 'ach_level_4',
+    title: 'Weteran Trzepaka',
+    desc: 'Forma szlifowana na osiedlowej siłowni pod blokiem.',
+    conditionText: 'Osiągnij 4. poziom',
+    metric: 'level',
+    target: 4,
+    rewardBottles: 8,
+    rewardTitle: 'Legenda Trzepaka',
+    color: '#ec4899',
+  },
+  {
+    id: 'ach_rich',
+    title: 'Rekin Kaucjomatu',
+    desc: 'Zgromadź pokaźną fortunę w walucie dzielnicy.',
+    conditionText: 'Zbierz 500 PLN Kaucji',
+    metric: 'kaucja',
+    target: 500,
+    rewardBottles: 12,
+    rewardTitle: 'Baron Kaucji',
+    color: '#eab308',
   },
 ];
 
@@ -823,5 +968,38 @@ export const CONTRACTS: ContractDef[] = [
     rewardItemId: 'rare_copper',
     rewardRareMaterial: 1,
     nightMode: true,
+  },
+  {
+    id: 'c_timed_rush',
+    type: 'timed_rush',
+    title: 'Ekspresowa Zmiana bez Tchu',
+    desc: 'Wyzwanie czasowe: pokonaj 2 rywali z rzędu w 90 s. Pasek kondycji NIE regeneruje się między turami!',
+    goalText: '2 wygrane w 90 s · brak regen. kondycji',
+    rewardKaucja: 220,
+    rewardBottles: 6,
+    rewardXp: 165,
+    streakRequired: 2,
+    noStaminaRegen: true,
+    timeLimitSec: 90,
+  },
+  {
+    id: 'c_crit_king',
+    type: 'crit_king',
+    title: 'Król Krytyków spod Dyskontu',
+    desc: 'Pokaż klasę przed publiką na parkingu — zadaj co najmniej 2 trafienia krytyczne w jednej zwycięskiej walce!',
+    goalText: 'Min. 2 krytyki w wygranym starciu',
+    rewardKaucja: 340,
+    rewardBottles: 12,
+    rewardXp: 190,
+  },
+  {
+    id: 'c_no_heal_iron',
+    type: 'no_heal_iron',
+    title: 'Żelazna Rampa bez Zupki',
+    desc: 'Hardkorowy zakład z kierownikiem ramp: wygraj bez Zupki Chińskiej i bez Odpoczynku, zachowując min. 40% HP!',
+    goalText: 'Zero Zupek · zero Odpoczynku · HP ≥ 40%',
+    rewardKaucja: 420,
+    rewardBottles: 16,
+    rewardXp: 240,
   },
 ];

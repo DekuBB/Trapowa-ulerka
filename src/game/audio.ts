@@ -85,7 +85,7 @@ class TrapAudioEngine {
 
   public startHubAmbience() {
     this.ambienceActive = true;
-    this.scheduleNextAmbience(2200);
+    this.scheduleNextAmbience(1200);
   }
 
   public stopHubAmbience() {
@@ -96,13 +96,20 @@ class TrapAudioEngine {
     }
   }
 
+  public triggerHubAmbienceSample() {
+    this.unlock();
+    if (this.ctx && this.ctx.state === 'running' && this.settings.sfxVolume > 0.02) {
+      this.playRandomHubAmbience();
+    }
+  }
+
   private scheduleNextAmbience(delayMs?: number) {
     if (this.ambienceTimer !== null) {
       window.clearTimeout(this.ambienceTimer);
       this.ambienceTimer = null;
     }
     if (!this.ambienceActive || typeof window === 'undefined') return;
-    const wait = delayMs ?? 4500 + Math.random() * 5200;
+    const wait = delayMs ?? 4000 + Math.random() * 4500;
     this.ambienceTimer = window.setTimeout(() => {
       if (!this.ambienceActive) return;
       if (this.unlocked && this.ctx && this.ctx.state === 'running' && this.settings.sfxVolume > 0.02) {
@@ -415,6 +422,9 @@ class TrapAudioEngine {
       | 'beast'
       | 'bite'
       | 'cash'
+      | 'pawn_buy'
+      | 'vending_buy'
+      | 'level_up'
       | 'rest'
       | 'stun'
       | 'siren'
@@ -516,6 +526,38 @@ class TrapAudioEngine {
       case 'cash': {
         this.tone(t, 780, 780, 0.07, 'triangle', 0.28);
         this.tone(t + 0.07, 1175, 1175, 0.16, 'triangle', 0.28);
+        break;
+      }
+      case 'pawn_buy': {
+        // Mechanical Lombard cash register clink + brass bell ka-ching
+        this.noiseBurst(t, 0.05, 2200, 0.24);
+        this.tone(t + 0.01, 520, 460, 0.06, 'square', 0.16);
+        this.tone(t + 0.07, 1318.5, 1318.5, 0.22, 'sine', 0.24);
+        this.tone(t + 0.07, 1975.5, 1975.5, 0.18, 'triangle', 0.18);
+        this.tone(t + 0.13, 1567.98, 1567.98, 0.28, 'sine', 0.22);
+        break;
+      }
+      case 'vending_buy': {
+        // Vending machine servo whirr + can drop thunk + fizzy pop
+        this.tone(t, 160, 210, 0.11, 'sawtooth', 0.12);
+        this.tone(t + 0.13, 155, 62, 0.09, 'triangle', 0.34);
+        this.noiseBurst(t + 0.13, 0.07, 980, 0.24);
+        this.tone(t + 0.23, 280, 120, 0.06, 'square', 0.14);
+        this.noiseBurst(t + 0.29, 0.14, 4200, 0.16);
+        break;
+      }
+      case 'level_up': {
+        // Unique triumphant arcade level-up fanfare with sparkle chord
+        const arp = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+        arp.forEach((n, idx) => {
+          this.tone(t + idx * 0.075, n, n * 1.005, 0.18, 'triangle', 0.26);
+          this.tone(t + idx * 0.075, n * 2, n * 2, 0.09, 'sine', 0.1);
+        });
+        const end = t + 0.38;
+        this.tone(end, 523.25, 523.25, 0.42, 'triangle', 0.18);
+        this.tone(end, 659.25, 659.25, 0.42, 'triangle', 0.16);
+        this.tone(end, 1046.5, 1046.5, 0.46, 'sine', 0.22);
+        this.tone(end, 1567.98, 1567.98, 0.48, 'sine', 0.16);
         break;
       }
       case 'rest': {

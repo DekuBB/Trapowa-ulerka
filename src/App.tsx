@@ -9,12 +9,15 @@ import {
   BOSS_TRACKSUIT_UNLOCKS,
   CONSUMABLES,
   CONTRACTS,
+  DISTRICT_ACHIEVEMENTS,
   DISTRICT_MEDALS,
   GAME_CONSTANTS,
   ITEMS,
+  WEAPON_COLOR_VARIANTS,
 } from './game/data';
 import {
   createNewSave,
+  getAchievementProgress,
   getDiscountedPrice,
   getKaucjaMultiplier,
   getNextEnemy,
@@ -24,6 +27,7 @@ import {
   persistSave,
   recalcPlayerVitals,
   recordGlobalDefeatedBoss,
+  upsertHallOfFame,
 } from './game/persistence';
 import type {
   Appearance,
@@ -59,6 +63,9 @@ export default function App() {
     key: number;
     nightMode: boolean;
     enemy: EnemyDef;
+    timedChallenge: boolean;
+    noStaminaRegen: boolean;
+    initialTimeLeftSec: number | null;
   } | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
@@ -90,6 +97,7 @@ export default function App() {
 
   const commitSave = useCallback((next: SaveData) => {
     const stored = persistSave(next);
+    upsertHallOfFame(stored);
     setSave(stored);
     return stored;
   }, []);
@@ -139,7 +147,7 @@ export default function App() {
   );
 
   const handleStartFight = useCallback(
-    (options: { nightMode: boolean; isStreakContinuation?: boolean }) => {
+    (options: { nightMode: boolean; isStreakContinuation?: boolean; timedChallenge?: boolean }) => {
       if (!save) return;
       if (save.player.arrested && !options.isStreakContinuation) {
         showToast('Najpierw wpłać kaucję na Komisariacie (50 PLN)!');
@@ -150,21 +158,56 @@ export default function App() {
 
       const enemy = getNextEnemy(save);
       const isDebtContract = save.activeContract?.id === 'c_mietek_debt';
+      const isTimedContract =
+        Boolean(options.timedChallenge) ||
+        save.activeContract?.id === 'c_timed_rush' ||
+        (Boolean(options.isStreakContinuation) && Boolean(save.streakMode.timedChallenge));
+
+      let activeContract = save.activeContract;
+      let nextStreak = save.streakMode;
+      let initialTimeLeftSec: number | null = null;
+
+      if (options.timedChallenge && save.activeContract?.id !== 'c_timed_rush') {
+        activeContract = {
+          id: 'c_timed_rush',
+          progress: 0,
+          secondaryProgress: 0,
+          completed: false,
+          failed: false,
+        };
+      }
 
       if (!options.isStreakContinuation) {
-        const nextSave: SaveData = {
-          ...save,
-          streakMode: isDebtContract
+        nextStreak = isTimedContract
+          ? {
+              active: true,
+              fightsWon: 0,
+              targetFights: 2,
+              timedChallenge: true,
+              noStaminaRegen: true,
+              timeLimitSec: 90,
+              remainingSec: 90,
+            }
+          : isDebtContract
             ? { active: true, fightsWon: 0, targetFights: 2 }
-            : { active: false, fightsWon: 0, targetFights: 2 },
-        };
-        commitSave(nextSave);
+            : { active: false, fightsWon: 0, targetFights: 2 };
+        initialTimeLeftSec = isTimedContract ? 90 : null;
+        commitSave({
+          ...save,
+          activeContract,
+          streakMode: nextStreak,
+        });
+      } else if (isTimedContract) {
+        initialTimeLeftSec = save.streakMode.remainingSec ?? 90;
       }
 
       setCombatSession({
         key: Date.now(),
         nightMode: options.nightMode,
         enemy,
+        timedChallenge: isTimedContract,
+        noStaminaRegen: isTimedContract,
+        initialTimeLeftSec,
       });
       setScreen('combat');
     },
@@ -179,7 +222,7 @@ export default function App() {
       const price = getDiscountedPrice(item.price, save.player);
       if (save.player.kaucja < price) return;
 
-      audioEngine.sfx('cash');
+      audioEngine.sfx('pawn_buy');
       const nextOwned = [...save.player.ownedItems, itemId];
       const nextUnlockedItems = save.encyclopedia.unlockedItems.includes(itemId)
         ? save.encyclopedia.unlockedItems
@@ -299,7 +342,7 @@ export default function App() {
       const c = CONSUMABLES[id];
       const price = getDiscountedPrice(c.price, save.player);
       if (save.player.kaucja < price) return;
-      audioEngine.sfx('cash');
+      audioEngine.sfx('vending_buy');
       commitSave({
         ...save,
         player: {
@@ -533,6 +576,9 @@ export default function App() {
       enemy: EnemyDef;
       nightMode: boolean;
       wasBoss: boolean;
+      remainingSec?: number | null;
+      timedOut?: boolean;
+      critsLanded?: number;
     }): CombatResultSummary => {
       const s = save!;
       const nextConsumables: Record<ConsumableId, number> = {
@@ -541,7 +587,7 @@ export default function App() {
         sauce: Math.max(0, s.player.consumables.sauce - payload.consumablesUsed.sauce),
       };
 
-      if (!payload.won) {
+      if (!payload.won || payload.timedOut) {
         // Defeat: Keep character & gear, return to Mapa Osiedla with EXACTLY 50% HP and arrested (50 PLN bail)!
         const halfHp = Math.max(1, Math.round(s.player.maxHp * 0.5));
         const partialStam = Math.max(20, Math.round(s.player.maxStamina * 0.6));
@@ -552,6 +598,7 @@ export default function App() {
             hp: halfHp,
             stamina: partialStam,
             losses: s.player.losses + 1,
+            totalCrits: (s.player.totalCrits ?? 0) + (payload.critsLanded ?? 0),
             arrested: true,
             sauceActive: false,
             consumables: nextConsumables,
@@ -576,7 +623,10 @@ export default function App() {
           contractBonusText: null,
           streakRemaining: 0,
           streakJustCompleted: false,
-          message: `${payload.enemy.name} okazał się tym razem za mocny. Zgarnął cię patrol!`,
+          timedOut: Boolean(payload.timedOut),
+          message: payload.timedOut
+            ? 'Czas wyzwania upłynął! Brak kondycji i presja czasu dały o sobie znać.'
+            : `${payload.enemy.name} okazał się tym razem za mocny. Zgarnął cię patrol!`,
         };
       }
 
@@ -617,6 +667,16 @@ export default function App() {
             if (payload.nightMode) done = true;
           } else if (def.type === 'roast_master') {
             if (payload.shoutsUsed >= 2) done = true;
+          } else if (def.type === 'crit_king') {
+            if ((payload.critsLanded ?? 0) >= 2) done = true;
+          } else if (def.type === 'no_heal_iron') {
+            if (
+              payload.consumablesUsed.soup === 0 &&
+              !payload.usedRest &&
+              payload.playerHp >= s.player.maxHp * 0.4
+            ) {
+              done = true;
+            }
           } else if (def.type === 'mietek_debt') {
             const newWon = s.streakMode.fightsWon + 1;
             if (newWon >= 2) {
@@ -625,6 +685,24 @@ export default function App() {
               nextStreak = { active: false, fightsWon: 0, targetFights: 2 };
             } else {
               nextStreak = { active: true, fightsWon: newWon, targetFights: 2 };
+              streakRemaining = 2 - newWon;
+            }
+          } else if (def.type === 'timed_rush') {
+            const newWon = s.streakMode.fightsWon + 1;
+            if (newWon >= 2) {
+              done = true;
+              streakJustCompleted = true;
+              nextStreak = { active: false, fightsWon: 0, targetFights: 2 };
+            } else {
+              nextStreak = {
+                active: true,
+                fightsWon: newWon,
+                targetFights: 2,
+                timedChallenge: true,
+                noStaminaRegen: true,
+                timeLimitSec: def.timeLimitSec ?? 90,
+                remainingSec: payload.remainingSec ?? 45,
+              };
               streakRemaining = 2 - newWon;
             }
           }
@@ -675,6 +753,11 @@ export default function App() {
         xpToNext = Math.round(xpToNext * 1.35);
         skillPoints += 2;
         leveledUp = true;
+      }
+      if (leveledUp) {
+        window.setTimeout(() => {
+          audioEngine.sfx('level_up');
+        }, 420);
       }
 
       const unlockedEnemies = s.encyclopedia.unlockedEnemies.includes(payload.enemy.id)
@@ -738,12 +821,16 @@ export default function App() {
             s.player.maxHp,
             streakRemaining > 0 ? Math.max(payload.playerHp, Math.round(s.player.maxHp * 0.45)) : s.player.maxHp
           ),
-          stamina: s.player.maxStamina,
+          stamina:
+            streakRemaining > 0 && nextStreak.noStaminaRegen
+              ? Math.max(0, Math.min(s.player.maxStamina, payload.playerStamina))
+              : s.player.maxStamina,
           kaucja: nextKaucja,
           bottles: nextBottles,
           rareMaterials: nextRareMaterials,
           debt: nextDebt,
           wins: s.player.wins + 1,
+          totalCrits: (s.player.totalCrits ?? 0) + (payload.critsLanded ?? 0),
           noHealWins: nextNoHealWins,
           pawnDiscountPct: nextDiscount,
           sauceActive: false,
@@ -778,6 +865,10 @@ export default function App() {
         contractBonusText,
         streakRemaining,
         streakJustCompleted,
+        timedRemainingSec:
+          streakRemaining > 0 && nextStreak.timedChallenge
+            ? (nextStreak.remainingSec ?? undefined)
+            : undefined,
         message:
           payload.enemy.id === 'komendant_rewiru'
             ? 'Pokonałeś Komendanta Rewiru! Całe osiedle należy do ciebie!'
@@ -785,6 +876,70 @@ export default function App() {
               ? `Pokonałeś ${payload.enemy.name}! W nagrodę otrzymujesz broń: ${rewardWeaponName}!`
               : `Zwycięstwo nad rywalem: ${payload.enemy.name}!`,
       };
+    },
+    [commitSave, save, showToast]
+  );
+
+  const handleClaimAchievement = useCallback(
+    (achId: string) => {
+      if (!save) return;
+      const def = DISTRICT_ACHIEVEMENTS.find((d) => d.id === achId);
+      if (!def) return;
+      const prog = getAchievementProgress(save, def);
+      if (!prog.unlocked || prog.claimed) return;
+      const nextClaimed = [...(save.player.claimedAchievementIds ?? []), def.id];
+      const nextTitle = save.player.activeTitle ? save.player.activeTitle : def.rewardTitle;
+      audioEngine.sfx('level_up');
+      commitSave({
+        ...save,
+        player: {
+          ...save.player,
+          bottles: save.player.bottles + def.rewardBottles,
+          claimedAchievementIds: nextClaimed,
+          activeTitle: nextTitle,
+        },
+      });
+      showToast(
+        `Odebrano osiągnięcie „${def.title}”: +${def.rewardBottles} but. i tytuł «${def.rewardTitle}»!`
+      );
+    },
+    [commitSave, save, showToast]
+  );
+
+  const handleEquipTitle = useCallback(
+    (title: string | null) => {
+      if (!save) return;
+      audioEngine.sfx('click');
+      commitSave({
+        ...save,
+        player: {
+          ...save.player,
+          activeTitle: title,
+        },
+      });
+      showToast(title ? `Założono tytuł: «${title}»` : 'Zdjęto tytuł postaci.');
+    },
+    [commitSave, save, showToast]
+  );
+
+  const handleSetWeaponVariant = useCallback(
+    (itemId: string, variantId: string) => {
+      if (!save) return;
+      const variant = WEAPON_COLOR_VARIANTS.find((v) => v.id === variantId);
+      if (!variant) return;
+      audioEngine.sfx('click');
+      commitSave({
+        ...save,
+        player: {
+          ...save.player,
+          weaponVariants: {
+            ...(save.player.weaponVariants ?? {}),
+            [itemId]: variant.id,
+          },
+        },
+      });
+      const itemName = ITEMS[itemId]?.name ?? 'Broń';
+      showToast(`${itemName}: ustawiono kolor „${variant.label}”.`);
     },
     [commitSave, save, showToast]
   );
@@ -821,6 +976,7 @@ export default function App() {
           onStartFight={handleStartFight}
           onBuyItem={handleBuyItem}
           onEquipItem={handleEquipItem}
+          onSetWeaponVariant={handleSetWeaponVariant}
           onSellPlasmaCan={handleSellPlasmaCan}
           onSellRareMaterial={handleSellRareMaterial}
           onBuyConsumable={handleBuyConsumable}
@@ -849,6 +1005,10 @@ export default function App() {
           nightMode={combatSession.nightMode}
           activeContractId={save.activeContract?.id ?? null}
           streakInfo={save.streakMode}
+          unlockedMedalIds={getUnlockedMedalIds(save)}
+          isTimedChallenge={combatSession.timedChallenge}
+          noStaminaRegen={combatSession.noStaminaRegen}
+          initialTimeLeftSec={combatSession.initialTimeLeftSec}
           muted={audio.beatTheme === 'off'}
           onToggleMute={handleToggleMute}
           onFinishCombat={handleFinishCombat}
@@ -866,6 +1026,7 @@ export default function App() {
             handleStartFight({
               nightMode: combatSession.nightMode,
               isStreakContinuation: true,
+              timedChallenge: combatSession.timedChallenge,
             });
           }}
         />
@@ -881,6 +1042,8 @@ export default function App() {
             }
           }
           save={save}
+          onClaimAchievement={handleClaimAchievement}
+          onEquipTitle={handleEquipTitle}
           onClose={() => setShowEncyclopedia(false)}
         />
       )}

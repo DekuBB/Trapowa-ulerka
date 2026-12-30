@@ -2,15 +2,23 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  ClipboardList,
   Flag,
+  Flame,
   Heart,
+  Medal,
+  Moon,
   PawPrint,
   RotateCcw,
   Shield,
+  ShieldCheck,
+  Soup,
   Sparkles,
   Swords,
+  Timer,
   Volume2,
   VolumeX,
+  Zap,
 } from 'lucide-react';
 import { ASSET_URLS } from '../game/assets';
 import { audioEngine } from '../game/audio';
@@ -30,7 +38,7 @@ import {
   drawSpeedLines,
   drawStageBackdrop,
 } from '../game/canvasDraw';
-import { CLASSES, CONSUMABLES, GAME_CONSTANTS, ITEMS } from '../game/data';
+import { CLASSES, CONSUMABLES, DISTRICT_MEDALS, GAME_CONSTANTS, ITEMS } from '../game/data';
 import {
   getBeastHitChance,
   getEffectiveStats,
@@ -62,7 +70,19 @@ interface CombatScreenProps {
   enemy: EnemyDef;
   nightMode: boolean;
   activeContractId: string | null;
-  streakInfo: { active: boolean; fightsWon: number; targetFights: number };
+  streakInfo: {
+    active: boolean;
+    fightsWon: number;
+    targetFights: number;
+    noStaminaRegen?: boolean;
+    timeLimitSec?: number;
+    remainingSec?: number;
+    timedChallenge?: boolean;
+  };
+  unlockedMedalIds?: string[];
+  isTimedChallenge?: boolean;
+  noStaminaRegen?: boolean;
+  initialTimeLeftSec?: number | null;
   muted: boolean;
   onToggleMute: () => void;
   onFinishCombat: (payload: {
@@ -76,6 +96,9 @@ interface CombatScreenProps {
     enemy: EnemyDef;
     nightMode: boolean;
     wasBoss: boolean;
+    remainingSec?: number | null;
+    timedOut?: boolean;
+    critsLanded?: number;
   }) => CombatResultSummary;
   onReturnToHub: () => void;
   onNextStreakFight: () => void;
@@ -96,11 +119,22 @@ function clamp(v: number, min: number, max: number) {
   return Math.max(min, Math.min(max, v));
 }
 
+function formatTimer(sec: number) {
+  const s = Math.max(0, Math.floor(sec));
+  const mm = String(Math.floor(s / 60)).padStart(2, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
+}
+
 export const CombatScreen: React.FC<CombatScreenProps> = ({
   initialPlayer,
   enemy,
   nightMode,
   streakInfo,
+  unlockedMedalIds = [],
+  isTimedChallenge = false,
+  noStaminaRegen = false,
+  initialTimeLeftSec = null,
   muted,
   onToggleMute,
   onFinishCombat,
@@ -111,8 +145,12 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
   const scaledDmg = nightMode ? Math.round(enemy.damage * 1.2) : enemy.damage;
 
   const [playerHp, setPlayerHp] = useState(Math.max(1, initialPlayer.hp));
+  const [playerGhostHp, setPlayerGhostHp] = useState(Math.max(1, initialPlayer.hp));
   const [playerStamina, setPlayerStamina] = useState(initialPlayer.stamina);
   const [enemyHp, setEnemyHp] = useState(scaledMaxHp);
+  const [enemyGhostHp, setEnemyGhostHp] = useState(scaledMaxHp);
+  const [enemyHpFlash, setEnemyHpFlash] = useState(0);
+  const [playerHpFlash, setPlayerHpFlash] = useState(0);
   const [enemyStamina, setEnemyStamina] = useState(enemy.maxStamina);
   const [sauceActive, setSauceActive] = useState(initialPlayer.sauceActive);
   const [consumables, setConsumables] = useState<Record<ConsumableId, number>>({
@@ -136,10 +174,15 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
   const [enemyTurnCount, setEnemyTurnCount] = useState(0);
   const [usedRest, setUsedRest] = useState(false);
   const [shoutsUsed, setShoutsUsed] = useState(0);
+  const [timeLeftSec, setTimeLeftSec] = useState<number | null>(
+    isTimedChallenge ? (initialTimeLeftSec ?? 90) : null
+  );
   const [logs, setLogs] = useState<string[]>([
-    nightMode
-      ? `Nocny patrol! W ciemnej alejce czeka wzmocniony ${enemy.name}.`
-      : `Pojedynek rozpoczęty: ${initialPlayer.name} kontra ${enemy.name}!`,
+    isTimedChallenge
+      ? `Wyzwanie czasowe! ${initialTimeLeftSec ?? 90} s na pokonanie 2 rywali — BRAK regeneracji kondycji między turami!`
+      : nightMode
+        ? `Nocny patrol! W ciemnej alejce czeka wzmocniony ${enemy.name}.`
+        : `Pojedynek rozpoczęty: ${initialPlayer.name} kontra ${enemy.name}!`,
     enemy.taunts[0] ? `${enemy.name}: „${enemy.taunts[0]}”` : '',
   ].filter(Boolean));
   const [summary, setSummary] = useState<CombatResultSummary | null>(null);
@@ -194,6 +237,25 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
     worldRef.current.enemyPhase2 = enemyPhase2;
   }, [playerX, enemyX, enemyStunned, enemyGuardTurns, enemyPhase2]);
 
+  // Smooth trailing ghost HP bars after damage (and instant catch-up on heal)
+  useEffect(() => {
+    if (playerHp >= playerGhostHp) {
+      setPlayerGhostHp(playerHp);
+      return;
+    }
+    const id = window.setTimeout(() => setPlayerGhostHp(playerHp), 220);
+    return () => window.clearTimeout(id);
+  }, [playerHp, playerGhostHp]);
+
+  useEffect(() => {
+    if (enemyHp >= enemyGhostHp) {
+      setEnemyGhostHp(enemyHp);
+      return;
+    }
+    const id = window.setTimeout(() => setEnemyGhostHp(enemyHp), 220);
+    return () => window.clearTimeout(id);
+  }, [enemyHp, enemyGhostHp]);
+
   // Clear pending timers on unmount
   useEffect(() => {
     return () => {
@@ -213,18 +275,29 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
   }, []);
 
   const spawnFloat = useCallback(
-    (x: number, y: number, text: string, color: string, scale = 1) => {
+    (
+      x: number,
+      y: number,
+      text: string,
+      color: string,
+      scale = 1,
+      style: CombatFloatText['style'] = 'normal',
+      rot?: number
+    ) => {
       const w = worldRef.current;
+      const isCrit = style === 'crit';
       w.floats.push({
         id: w.floatId++,
         x,
         y,
-        vy: -56,
+        vy: isCrit ? -44 : -56,
         text,
         color,
         scale,
-        life: 1.05,
-        maxLife: 1.05,
+        life: isCrit ? 1.38 : 1.05,
+        maxLife: isCrit ? 1.38 : 1.05,
+        style,
+        rot,
       });
     },
     []
@@ -262,44 +335,93 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
         void el.offsetWidth;
         el.classList.add('arena-crit-shake');
       }
+      if (x >= (worldRef.current.playerX + worldRef.current.enemyX) / 2) {
+        setEnemyHpFlash((k) => k + 1);
+      } else {
+        setPlayerHpFlash((k) => k + 1);
+      }
 
       w.shockwaves.push({
         x,
         y,
         r: 12,
-        maxR: strong ? 155 : 95,
+        maxR: strong ? 175 : 95,
         color,
-        life: strong ? 0.36 : 0.28,
-        maxLife: strong ? 0.36 : 0.28,
+        life: strong ? 0.42 : 0.28,
+        maxLife: strong ? 0.42 : 0.28,
       });
       if (strong) {
         w.shockwaves.push({
           x,
           y,
           r: 6,
-          maxR: 98,
+          maxR: 118,
           color: '#ffffff',
-          life: 0.24,
-          maxLife: 0.24,
+          life: 0.28,
+          maxLife: 0.28,
+        });
+        w.shockwaves.push({
+          x,
+          y,
+          r: 18,
+          maxR: 210,
+          color: '#ef4444',
+          life: 0.48,
+          maxLife: 0.48,
         });
       }
 
-      const lineCount = strong ? 14 : 7;
+      const lineCount = strong ? 20 : 7;
       for (let i = 0; i < lineCount; i++) {
         const angle = (i / lineCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
         w.speedLines.push({
           x,
           y,
           angle,
-          len: 36 + Math.random() * 44,
-          offset: 28 + Math.random() * 24,
-          color: i % 2 === 0 ? color : '#fef08a',
-          life: 0.24 + Math.random() * 0.1,
-          maxLife: 0.34,
+          len: 44 + Math.random() * 52,
+          offset: 26 + Math.random() * 24,
+          color: i % 3 === 0 ? '#ffffff' : i % 2 === 0 ? color : '#fef08a',
+          life: 0.28 + Math.random() * 0.14,
+          maxLife: 0.42,
         });
       }
-      spawnBurst(x, y, color, strong ? 28 : 16);
-      if (strong) spawnBurst(x, y, '#ef4444', 14);
+      spawnBurst(x, y, color, strong ? 22 : 14);
+      if (strong) {
+        spawnBurst(x, y, '#ef4444', 12);
+        // Dramatic elongated sparks & spinning comic stars
+        for (let i = 0; i < 18; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const speed = 150 + Math.random() * 310;
+          w.particles.push({
+            x,
+            y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 90,
+            size: 3.5 + Math.random() * 4.5,
+            color: i % 3 === 0 ? '#ffffff' : i % 2 === 0 ? '#facc15' : '#fb923c',
+            life: 0.55 + Math.random() * 0.35,
+            maxLife: 0.9,
+            gravity: 540,
+            shape: 'spark',
+          });
+        }
+        for (let i = 0; i < 8; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const speed = 90 + Math.random() * 190;
+          w.particles.push({
+            x,
+            y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 120,
+            size: 4.5 + Math.random() * 4,
+            color: i % 2 === 0 ? '#fef08a' : '#ef4444',
+            life: 0.6 + Math.random() * 0.3,
+            maxLife: 0.9,
+            gravity: 340,
+            shape: 'star',
+          });
+        }
+      }
     },
     [spawnBurst]
   );
@@ -646,16 +768,39 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
     return () => cancelAnimationFrame(raf);
   }, [enemy, initialPlayer, mainItem, nightMode, offItem]);
 
+  const timeLeftRef = useRef<number | null>(timeLeftSec);
+  const playerHpRef = useRef(playerHp);
+  const playerStamRef = useRef(playerStamina);
+  const usedRestRef = useRef(usedRest);
+  const shoutsUsedRef = useRef(shoutsUsed);
+
+  useEffect(() => {
+    timeLeftRef.current = timeLeftSec;
+    playerHpRef.current = playerHp;
+    playerStamRef.current = playerStamina;
+    usedRestRef.current = usedRest;
+    shoutsUsedRef.current = shoutsUsed;
+  }, [timeLeftSec, playerHp, playerStamina, usedRest, shoutsUsed]);
+
+  const critsLandedRef = useRef(0);
+
   const finishFight = useCallback(
-    (won: boolean, finalPHp: number, finalPStam: number, finalRest: boolean, finalShouts: number) => {
+    (
+      won: boolean,
+      finalPHp: number,
+      finalPStam: number,
+      finalRest: boolean,
+      finalShouts: number,
+      timedOut = false
+    ) => {
       if (finishedRef.current) return;
       finishedRef.current = true;
       setTurn('ended');
       worldRef.current.beast = null;
-      audioEngine.sfx(won ? 'win' : 'lose');
+      audioEngine.sfx(won && !timedOut ? 'win' : 'lose');
 
       const result = onFinishCombat({
-        won,
+        won: won && !timedOut,
         playerHp: finalPHp,
         playerStamina: finalPStam,
         sauceUsed: initialPlayer.sauceActive || sauceActive,
@@ -665,11 +810,54 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
         enemy,
         nightMode,
         wasBoss: enemy.isBoss,
+        remainingSec: isTimedChallenge ? timeLeftRef.current : null,
+        timedOut,
+        critsLanded: critsLandedRef.current,
       });
       setSummary(result);
     },
-    [consumablesUsed, enemy, initialPlayer.sauceActive, nightMode, onFinishCombat, sauceActive]
+    [
+      consumablesUsed,
+      enemy,
+      initialPlayer.sauceActive,
+      isTimedChallenge,
+      nightMode,
+      onFinishCombat,
+      sauceActive,
+    ]
   );
+
+  // Countdown timer for timed challenge
+  useEffect(() => {
+    if (!isTimedChallenge || turn === 'ended') return;
+    const id = window.setInterval(() => {
+      setTimeLeftSec((prev) => {
+        if (prev === null) return null;
+        if (prev <= 1) {
+          window.clearInterval(id);
+          if (!finishedRef.current) {
+            addLog('Czas wyzwania minął! Porażka.');
+            finishFight(
+              false,
+              playerHpRef.current,
+              playerStamRef.current,
+              usedRestRef.current,
+              shoutsUsedRef.current,
+              true
+            );
+          }
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [addLog, finishFight, isTimedChallenge, turn]);
+
+  const regenPlayerStamina = useCallback(() => {
+    if (noStaminaRegen) return;
+    setPlayerStamina((s) => Math.min(initialPlayer.maxStamina, s + 9));
+  }, [initialPlayer.maxStamina, noStaminaRegen]);
 
   // Execute enemy AI turn (after player's turn and any active beast attack)
   const runEnemyTurn = useCallback(
@@ -701,7 +889,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
         setEnemyStunned(false);
         addLog(`${enemy.name} jest ogłuszony i traci turę!`);
         spawnFloat(enemyX, 175, 'OGŁUSZONY!', '#facc15', 1);
-        setPlayerStamina((s) => Math.min(initialPlayer.maxStamina, s + 9));
+        regenPlayerStamina();
         setTurn('player');
         return;
       }
@@ -713,7 +901,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
         spawnFloat(enemyX, 175, 'GARDA +8!', '#facc15', 1.05);
         audioEngine.sfx('rest');
         setEnemyStamina(Math.min(enemy.maxStamina, curEnemyStam + 22));
-        setPlayerStamina((s) => Math.min(initialPlayer.maxStamina, s + 9));
+        regenPlayerStamina();
         setTurn('player');
         return;
       }
@@ -725,7 +913,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
         spawnFloat(enemyX, 155, 'SKAN +30%!', '#a3e635', 1.08);
         audioEngine.sfx('radio');
         setEnemyStamina(Math.min(enemy.maxStamina, curEnemyStam + 20));
-        setPlayerStamina((s) => Math.min(initialPlayer.maxStamina, s + 9));
+        regenPlayerStamina();
         setTurn('player');
         return;
       }
@@ -752,7 +940,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
         spawnFloat(newEnemyX, 175, `+${gain} KOND`, '#38bdf8', 0.9);
         addLog(`${enemy.name} zbiera siły (+${gain} kondycji).`);
         audioEngine.sfx('rest');
-        setPlayerStamina((s) => Math.min(initialPlayer.maxStamina, s + 9));
+        regenPlayerStamina();
         setTurn('player');
         return;
       }
@@ -817,6 +1005,9 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
           worldRef.current.pAnim.squashY = 0.82;
           worldRef.current.shake = isHeavy || isSecurityZap ? 14 : 7;
           worldRef.current.hitstop = isHeavy || isSecurityZap ? 0.055 : 0.03;
+          if (isHeavy || isSecurityZap) {
+            setPlayerHpFlash((k) => k + 1);
+          }
           spawnBurst(playerX, 230, isSecurityZap ? '#38bdf8' : isHeavy ? '#facc15' : '#ef4444', isHeavy || isSecurityZap ? 20 : 12);
           spawnFloat(
             playerX,
@@ -887,13 +1078,13 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
             addLog(`Unikasz ataku ${enemy.name}!`);
             audioEngine.sfx('miss');
           }
-          setPlayerStamina((s) => Math.min(initialPlayer.maxStamina, s + 9));
+          regenPlayerStamina();
           setTurn('player');
         }, 460);
         return;
       }
 
-      setPlayerStamina((s) => Math.min(initialPlayer.maxStamina, s + 9));
+      regenPlayerStamina();
       setTurn('player');
     },
     [
@@ -906,10 +1097,10 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
       enemyTurnCount,
       enemyX,
       finishFight,
-      initialPlayer.maxStamina,
       playerDefense,
       playerDodge,
       playerX,
+      regenPlayerStamina,
       scaledDmg,
       scaledMaxHp,
       schedule,
@@ -1328,7 +1519,11 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
       worldRef.current.eAnim.shakeX = isCrit ? 26 : kind === 'heavy' ? 22 : 14;
       worldRef.current.eAnim.squashY = isCrit ? 0.72 : kind === 'heavy' ? 0.78 : 0.86;
       if (isCrit) {
+        critsLandedRef.current += 1;
         spawnCritImpact(enemyX, 225, '#facc15', true);
+        const callouts = ['MIAZGA!', 'BAM!', 'PETARDA!', 'SZOK!'];
+        const callout = callouts[Math.floor(Math.random() * callouts.length)];
+        spawnFloat(enemyX, 102, callout, '#facc15', 1.16, 'crit', (Math.random() - 0.5) * 0.22);
       } else if (kind === 'heavy') {
         spawnCritImpact(enemyX, 228, '#f97316', false);
       } else {
@@ -1338,10 +1533,11 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
       }
       spawnFloat(
         enemyX,
-        146,
+        148,
         `${isCrit ? 'KRYTYK! ' : ''}-${dealt}`,
         isCrit ? '#facc15' : '#f8fafc',
-        isCrit ? 1.48 : kind === 'heavy' ? 1.28 : 1.05
+        isCrit ? 1.28 : kind === 'heavy' ? 1.22 : 1.05,
+        isCrit ? 'crit' : 'normal'
       );
       const label = kind === 'quick' ? 'Szybki Cios' : kind === 'normal' ? 'Zwykły Lep' : 'Potężny Sierpowy';
       addLog(`${label} trafia za ${dealt} obrażeń${isCrit ? ' (KRYTYK!)' : ''}!`);
@@ -1374,7 +1570,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
     endPlayerTurnWithBeast(playerHp, nextStam, nextEHp, enemyStamina, usedRest, shoutsUsed, beastTurnsLeft);
   };
 
-  // Keyboard controls (A/D or arrows to move, 1-7 for actions)
+  // Keyboard controls (A/D or arrows to move, 1-7 for actions, Q/E for quick consumables)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (turn !== 'player') return;
@@ -1387,6 +1583,8 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
       else if (e.key === '5') handlePlayerAction('shout');
       else if (e.key === '6') handlePlayerAction('beast');
       else if (e.key === '7') handlePlayerAction('rest');
+      else if (e.key === 'q' || e.key === 'Q') handleUseConsumable('soup');
+      else if (e.key === 'e' || e.key === 'E') handleUseConsumable('energy');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -1430,6 +1628,11 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
                       <span className="font-display text-sm font-extrabold text-[#f8fafc] sm:text-base">
                         {initialPlayer.name}
                       </span>
+                      {initialPlayer.activeTitle && (
+                        <span className="rounded border border-[#facc15]/60 bg-[#2a220d] px-1.5 py-0.5 font-display text-[10px] font-extrabold text-[#facc15] whitespace-nowrap">
+                          «{initialPlayer.activeTitle}»
+                        </span>
+                      )}
                       {/* LARGE Beast Attack Counter right next to Player HP */}
                       {beastTurnsLeft > 0 && (
                         <span className="comic-border flex items-center gap-1 rounded-lg bg-[#f59e0b] px-2.5 py-0.5 text-sm font-extrabold text-[#090b0f] tabular-nums whitespace-nowrap">
@@ -1442,16 +1645,75 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
                       {playerHp}/{initialPlayer.maxHp} HP
                     </span>
                   </div>
-                  <div className="h-4 w-full overflow-hidden rounded-md border-2 border-[#090b0f] bg-[#0a0d13]">
+                  <div className="relative pt-1">
                     <div
-                      className="h-full bg-gradient-to-r from-[#dc2626] via-[#f59e0b] to-[#22c55e] transition-[width] duration-200"
-                      style={{ width: `${hpPct}%` }}
-                    />
+                      key={`php-bar-${playerHpFlash}`}
+                      className={`relative h-4 w-full overflow-hidden rounded-md border-2 border-[#090b0f] bg-[#0a0d13] ${
+                        playerHpFlash > 0 ? 'hp-bar-crit-flash' : ''
+                      }`}
+                    >
+                      <div
+                        className="absolute inset-y-0 left-0 bg-gradient-to-r from-[#fef08a] to-[#f97316] opacity-90 transition-[width] duration-700 ease-out"
+                        style={{
+                          width: `${Math.max(0, Math.min(100, (playerGhostHp / initialPlayer.maxHp) * 100))}%`,
+                        }}
+                      />
+                      <div
+                        className="relative h-full bg-gradient-to-r from-[#dc2626] via-[#f59e0b] to-[#22c55e] transition-[width] duration-250 ease-out"
+                        style={{ width: `${hpPct}%` }}
+                      />
+                      {playerHpFlash > 0 && (
+                        <div className="hp-bar-crit-sweep pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/90 to-transparent" />
+                      )}
+                    </div>
+                    {unlockedMedalIds.length > 0 && (
+                      <div
+                        className="absolute -bottom-1.5 right-1 flex items-center gap-0.5 rounded-full border border-[#090b0f] bg-[#0d111a]/95 px-1 py-0.5 shadow-[1px_1px_0_#090b0f]"
+                        aria-label="Zdobyte Medale z Dzielnicy"
+                      >
+                        {DISTRICT_MEDALS.filter((m) => unlockedMedalIds.includes(m.id)).map((m) => {
+                          const iconEl =
+                            m.icon === 'contract' ? (
+                              <ClipboardList className="h-2.5 w-2.5" />
+                            ) : m.icon === 'night' ? (
+                              <Moon className="h-2.5 w-2.5" />
+                            ) : m.icon === 'no_heal' ? (
+                              <ShieldCheck className="h-2.5 w-2.5" />
+                            ) : m.icon === 'iron' ? (
+                              <Flame className="h-2.5 w-2.5" />
+                            ) : m.icon === 'boss' ? (
+                              <Swords className="h-2.5 w-2.5" />
+                            ) : (
+                              <Medal className="h-2.5 w-2.5" />
+                            );
+                          return (
+                            <span
+                              key={m.id}
+                              title={`${m.title} — ${m.desc}`}
+                              className="flex h-4 w-4 items-center justify-center rounded-full border border-[#090b0f]"
+                              style={{ backgroundColor: m.color, color: '#090b0f' }}
+                            >
+                              {iconEl}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                  <div className="flex items-center justify-between text-[11px] font-semibold text-[#9aa5b8] tabular-nums">
-                    <span>
-                      Kondycja: <strong className="text-[#38bdf8]">{playerStamina}/{initialPlayer.maxStamina}</strong>
-                      {sauceActive && <span className="ml-2 text-[#fca5a5]">Sos +30%</span>}
+                  <div className="flex items-center justify-between pt-0.5 text-[11px] font-semibold text-[#9aa5b8] tabular-nums">
+                    <span className="flex items-center gap-1.5">
+                      <span>
+                        Kondycja:{' '}
+                        <strong className="text-[#38bdf8]">
+                          {playerStamina}/{initialPlayer.maxStamina}
+                        </strong>
+                      </span>
+                      {noStaminaRegen && (
+                        <span className="rounded bg-[#0c273d] px-1.5 py-0.5 text-[9px] font-extrabold text-[#7dd3fc]">
+                          BEZ REGEN.
+                        </span>
+                      )}
+                      {sauceActive && <span className="text-[#fca5a5]">Sos +30%</span>}
                     </span>
                     <span>{inMelee ? 'ZWARCIE' : 'DALEKI'}</span>
                   </div>
@@ -1487,7 +1749,13 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
                     )}
                     <div className="flex items-center justify-between gap-1.5">
                       <span className="flex min-w-0 items-center gap-1.5 text-[#9aa5b8]" title={offItem?.name ?? 'Wolna ręka'}>
-                        {offItem && <PixelItemIcon kind={offItem.visualKind} size={18} />}
+                        {offItem && (
+                          <PixelItemIcon
+                            kind={offItem.visualKind}
+                            size={18}
+                            variantId={initialPlayer.weaponVariants?.[offItem.id]}
+                          />
+                        )}
                         <span className="truncate">{offItem?.name ?? 'Wolna ręka'}</span>
                       </span>
                       <span
@@ -1551,11 +1819,25 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
                     {enemy.isBoss ? ' (BOSS)' : ''}
                   </span>
                 </div>
-                <div className="h-4 w-full overflow-hidden rounded-md border-2 border-[#090b0f] bg-[#0a0d13]">
+                <div
+                  key={`ehp-bar-${enemyHpFlash}`}
+                  className={`relative h-4 w-full overflow-hidden rounded-md border-2 border-[#090b0f] bg-[#0a0d13] ${
+                    enemyHpFlash > 0 ? 'hp-bar-crit-flash' : ''
+                  }`}
+                >
                   <div
-                    className="ml-auto h-full bg-gradient-to-l from-[#dc2626] to-[#f97316] transition-[width] duration-200"
+                    className="absolute inset-y-0 right-0 bg-gradient-to-l from-[#fef08a] to-[#facc15] opacity-95 transition-[width] duration-700 ease-out"
+                    style={{
+                      width: `${Math.max(0, Math.min(100, (enemyGhostHp / scaledMaxHp) * 100))}%`,
+                    }}
+                  />
+                  <div
+                    className="relative ml-auto h-full bg-gradient-to-l from-[#dc2626] to-[#f97316] transition-[width] duration-250 ease-out"
                     style={{ width: `${eHpPct}%` }}
                   />
+                  {enemyHpFlash > 0 && (
+                    <div className="hp-bar-crit-sweep pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/95 to-transparent" />
+                  )}
                 </div>
                 <div className="flex items-center justify-between text-[11px] font-semibold text-[#9aa5b8] tabular-nums">
                   <span>
@@ -1595,16 +1877,53 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
             height={360}
             className="block h-[260px] w-full object-cover sm:h-[340px] lg:h-[390px]"
           />
-          {streakInfo.active && (
-            <div className="comic-border pointer-events-none absolute left-3 top-3 rounded-lg bg-[#f59e0b] px-2.5 py-1 text-xs font-extrabold text-[#090b0f] tabular-nums">
-              Dług u Mietka: {streakInfo.fightsWon + 1}/{streakInfo.targetFights}
+          {isTimedChallenge && timeLeftSec !== null ? (
+            <div
+              className={`comic-border pointer-events-none absolute left-3 top-3 flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-mono text-xs font-extrabold tabular-nums ${
+                timeLeftSec <= 15
+                  ? 'animate-pulse bg-[#ef4444] text-white'
+                  : 'bg-[#0ea5e9] text-[#082f49]'
+              }`}
+            >
+              <Timer className="h-3.5 w-3.5" />
+              {formatTimer(timeLeftSec)} · Walka {streakInfo.fightsWon + 1}/{streakInfo.targetFights} · BEZ REGEN.
             </div>
+          ) : (
+            streakInfo.active && (
+              <div className="comic-border pointer-events-none absolute left-3 top-3 rounded-lg bg-[#f59e0b] px-2.5 py-1 text-xs font-extrabold text-[#090b0f] tabular-nums">
+                Dług u Mietka: {streakInfo.fightsWon + 1}/{streakInfo.targetFights}
+              </div>
+            )
           )}
           {nightMode && (
             <div className="comic-border pointer-events-none absolute right-3 top-3 rounded-lg bg-[#312e81] px-2.5 py-1 text-xs font-extrabold text-[#facc15]">
               Nocny Patrol · 1.6× nagrody
             </div>
           )}
+
+          {/* Always-visible on-arena quick-use dock for Zupka Chińska & Napój Energetyczny */}
+          <div className="absolute bottom-2.5 left-2.5 z-10 flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleUseConsumable('soup')}
+              disabled={turn !== 'player' || consumables.soup <= 0}
+              title="Szybkie użycie: Zupka Chińska (+55 HP)"
+              className="comic-btn flex items-center gap-1.5 rounded-lg bg-[#15803d]/95 px-2.5 py-1.5 text-[11px] font-extrabold text-white whitespace-nowrap disabled:bg-[#161a24]/85 disabled:text-[#64748b]"
+            >
+              <Soup className="h-3.5 w-3.5 shrink-0 text-[#bbf7d0]" />
+              <span>Zupka (×{consumables.soup})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleUseConsumable('energy')}
+              disabled={turn !== 'player' || consumables.energy <= 0}
+              title="Szybkie użycie: Napój Energetyczny (+55 kondycji)"
+              className="comic-btn flex items-center gap-1.5 rounded-lg bg-[#0284c7]/95 px-2.5 py-1.5 text-[11px] font-extrabold text-white whitespace-nowrap disabled:bg-[#161a24]/85 disabled:text-[#64748b]"
+            >
+              <Zap className="h-3.5 w-3.5 shrink-0 text-[#fef08a]" />
+              <span>Energetyk (×{consumables.energy})</span>
+            </button>
+          </div>
         </div>
 
         {/* Combat Actions Grid */}
@@ -1636,7 +1955,11 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
             }
             className="comic-btn flex items-center gap-2 rounded-lg bg-[#facc15] px-2.5 py-2 text-left text-[#090b0f]"
           >
-            <PixelItemIcon kind={mainItem?.visualKind ?? 'fist'} size={24} />
+            <PixelItemIcon
+              kind={mainItem?.visualKind ?? 'fist'}
+              size={24}
+              variantId={initialPlayer.weaponVariants?.[mainItem?.id ?? '']}
+            />
             <div className="min-w-0">
               <div className="text-xs font-extrabold whitespace-nowrap">
                 1. {dualWield ? 'Podwójny Szybki' : 'Szybki Cios'} ({calcPlayerHitChance('quick')}%)
@@ -1652,7 +1975,11 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
             disabled={turn !== 'player' || !inMelee || playerStamina < 14}
             className="comic-btn flex items-center gap-2 rounded-lg bg-[#f97316] px-2.5 py-2 text-left text-[#090b0f]"
           >
-            <PixelItemIcon kind={mainItem?.visualKind ?? 'fist'} size={24} />
+            <PixelItemIcon
+              kind={mainItem?.visualKind ?? 'fist'}
+              size={24}
+              variantId={initialPlayer.weaponVariants?.[mainItem?.id ?? '']}
+            />
             <div className="min-w-0">
               <div className="text-xs font-extrabold whitespace-nowrap">
                 2. Zwykły Lep ({calcPlayerHitChance('normal')}%)
@@ -1666,7 +1993,11 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
             disabled={turn !== 'player' || !inMelee || playerStamina < 26}
             className="comic-btn flex items-center gap-2 rounded-lg bg-[#ef4444] px-2.5 py-2 text-left text-white"
           >
-            <PixelItemIcon kind={mainItem?.visualKind ?? 'fist'} size={24} />
+            <PixelItemIcon
+              kind={mainItem?.visualKind ?? 'fist'}
+              size={24}
+              variantId={initialPlayer.weaponVariants?.[mainItem?.id ?? '']}
+            />
             <div className="min-w-0">
               <div className="text-xs font-extrabold whitespace-nowrap">
                 3. Potężny Sierpowy ({calcPlayerHitChance('heavy')}%)
@@ -1680,7 +2011,11 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
             disabled={turn !== 'player' || playerStamina < 16}
             className="comic-btn flex items-center gap-2 rounded-lg bg-[#38bdf8] px-2.5 py-2 text-left text-[#082f49]"
           >
-            <PixelItemIcon kind={ammoItem?.visualKind ?? 'can'} size={24} />
+            <PixelItemIcon
+              kind={ammoItem?.visualKind ?? 'can'}
+              size={24}
+              variantId={initialPlayer.weaponVariants?.[ammoItem?.id ?? '']}
+            />
             <div className="min-w-0">
               <div className="text-xs font-extrabold whitespace-nowrap">
                 4. Rzut Złomem ({calcPlayerHitChance('throw')}%)
@@ -1722,25 +2057,60 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
           <button
             onClick={() => handlePlayerAction('rest')}
             disabled={turn !== 'player'}
-            className="comic-btn rounded-lg bg-[#22c55e] px-3 py-2 text-left text-[#052e16]"
+            className="comic-btn col-span-2 rounded-lg bg-[#22c55e] px-3 py-2 text-left text-[#052e16] sm:col-span-1 lg:col-span-2"
           >
             <div className="text-xs font-extrabold whitespace-nowrap">7. Odpoczynek</div>
             <div className="font-mono text-[10px] font-bold tabular-nums">+40 kond. · +14 HP</div>
           </button>
 
-          {/* Compact consumables quick-bar */}
-          <div className="flex flex-wrap items-center gap-1.5 rounded-lg border-2 border-[#090b0f] bg-[#161a24] p-1.5">
-            {(['energy', 'soup', 'sauce'] as ConsumableId[]).map((cid) => (
-              <button
-                key={cid}
-                onClick={() => handleUseConsumable(cid)}
-                disabled={turn !== 'player' || consumables[cid] <= 0 || (cid === 'sauce' && sauceActive)}
-                title={CONSUMABLES[cid].name}
-                className="comic-btn flex-1 rounded bg-[#212736] px-1.5 py-1 text-[10px] font-bold text-[#f8fafc] whitespace-nowrap"
-              >
-                {cid === 'energy' ? 'Energet.' : cid === 'soup' ? 'Zupka' : 'Sos'} ({consumables[cid]})
-              </button>
-            ))}
+          {/* Direct quick-use consumable buttons on combat action bar */}
+          <div className="col-span-2 grid grid-cols-1 gap-1.5 sm:col-span-3 sm:grid-cols-3 lg:col-span-5">
+            <button
+              onClick={() => handleUseConsumable('soup')}
+              disabled={turn !== 'player' || consumables.soup <= 0}
+              title={CONSUMABLES.soup.name}
+              className="comic-btn flex items-center justify-center gap-2 rounded-lg bg-[#15803d] px-3 py-2 text-left text-white disabled:bg-[#1a1f2d] disabled:text-[#64748b]"
+            >
+              <Soup className="h-4 w-4 shrink-0 text-[#bbf7d0]" />
+              <div className="min-w-0 leading-tight">
+                <div className="text-xs font-extrabold whitespace-nowrap">
+                  Q. Zupka Chińska <span className="font-mono tabular-nums">(×{consumables.soup})</span>
+                </div>
+                <div className="font-mono text-[10px] opacity-90 tabular-nums">+55 HP</div>
+              </div>
+            </button>
+
+            <button
+              onClick={() => handleUseConsumable('energy')}
+              disabled={turn !== 'player' || consumables.energy <= 0}
+              title={CONSUMABLES.energy.name}
+              className="comic-btn flex items-center justify-center gap-2 rounded-lg bg-[#0284c7] px-3 py-2 text-left text-white disabled:bg-[#1a1f2d] disabled:text-[#64748b]"
+            >
+              <Zap className="h-4 w-4 shrink-0 text-[#fef08a]" />
+              <div className="min-w-0 leading-tight">
+                <div className="text-xs font-extrabold whitespace-nowrap">
+                  E. Energetyk <span className="font-mono tabular-nums">(×{consumables.energy})</span>
+                </div>
+                <div className="font-mono text-[10px] opacity-90 tabular-nums">+55 kondycji</div>
+              </div>
+            </button>
+
+            <button
+              onClick={() => handleUseConsumable('sauce')}
+              disabled={turn !== 'player' || consumables.sauce <= 0 || sauceActive}
+              title={CONSUMABLES.sauce.name}
+              className="comic-btn flex items-center justify-center gap-2 rounded-lg bg-[#b91c1c] px-3 py-2 text-left text-white disabled:bg-[#1a1f2d] disabled:text-[#64748b]"
+            >
+              <Flame className="h-4 w-4 shrink-0 text-[#fde047]" />
+              <div className="min-w-0 leading-tight">
+                <div className="text-xs font-extrabold whitespace-nowrap">
+                  Ostre Sosy <span className="font-mono tabular-nums">(×{consumables.sauce})</span>
+                </div>
+                <div className="font-mono text-[10px] opacity-90 tabular-nums">
+                  {sauceActive ? 'AKTYWNE +30%' : '+30% dmg'}
+                </div>
+              </div>
+            </button>
           </div>
         </div>
 
@@ -1807,10 +2177,18 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
               {summary.won && summary.streakRemaining > 0 && (
                 <button
                   onClick={onNextStreakFight}
-                  className="comic-btn flex items-center gap-2 rounded-xl bg-[#f59e0b] px-5 py-3 text-sm font-extrabold text-[#090b0f]"
+                  className={`comic-btn flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-extrabold ${
+                    isTimedChallenge
+                      ? 'bg-[#38bdf8] text-[#082f49]'
+                      : 'bg-[#f59e0b] text-[#090b0f]'
+                  }`}
                 >
-                  <Swords className="h-4 w-4" />
-                  Walcz dalej (seria {streakInfo.fightsWon + 2}/{streakInfo.targetFights})
+                  {isTimedChallenge ? <Timer className="h-4 w-4" /> : <Swords className="h-4 w-4" />}
+                  Walcz dalej (seria {streakInfo.fightsWon + 2}/{streakInfo.targetFights}
+                  {typeof summary.timedRemainingSec === 'number'
+                    ? ` · ${formatTimer(summary.timedRemainingSec)}`
+                    : ''}
+                  )
                 </button>
               )}
               <button

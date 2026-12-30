@@ -17,6 +17,10 @@ import {
   Sparkles,
   Store,
   Swords,
+  Timer,
+  Trophy,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { ASSET_URLS } from '../game/assets';
 import { audioEngine } from '../game/audio';
@@ -35,10 +39,13 @@ import {
   TRACKSUIT_COLORS,
   TRACKSUIT_PATTERNS,
   UFO_SHOP_IDS,
+  WEAPON_COLOR_VARIANTS,
 } from '../game/data';
 import {
+  getClaimableAchievementCount,
   getDiscountedPrice,
   getEffectiveStats,
+  getHallOfFameLeaderboard,
   getNextEnemy,
   getPlayerDefense,
   getShopDiscountPct,
@@ -52,9 +59,14 @@ interface HubScreenProps {
   save: SaveData;
   unlockedBossIds: string[];
   onUpdateAppearance: (next: Appearance) => void;
-  onStartFight: (options: { nightMode: boolean; isStreakContinuation?: boolean }) => void;
+  onStartFight: (options: {
+    nightMode: boolean;
+    isStreakContinuation?: boolean;
+    timedChallenge?: boolean;
+  }) => void;
   onBuyItem: (itemId: string) => void;
   onEquipItem: (itemId: string, asOffhand?: boolean) => void;
+  onSetWeaponVariant: (itemId: string, variantId: string) => void;
   onSellPlasmaCan: () => void;
   onSellRareMaterial: () => void;
   onBuyConsumable: (id: ConsumableId) => void;
@@ -95,6 +107,7 @@ export const HubScreen: React.FC<HubScreenProps> = ({
   onStartFight,
   onBuyItem,
   onEquipItem,
+  onSetWeaponVariant,
   onSellPlasmaCan,
   onSellRareMaterial,
   onBuyConsumable,
@@ -118,6 +131,8 @@ export const HubScreen: React.FC<HubScreenProps> = ({
   const discountPct = getShopDiscountPct(player);
   const dualActive = isDualWielding(player);
   const unlockedMedalIds = getUnlockedMedalIds(save);
+  const claimableAchievements = getClaimableAchievementCount(save);
+  const hallOfFame = getHallOfFameLeaderboard(save);
   const activeContractDef = save.activeContract
     ? CONTRACTS.find((c) => c.id === save.activeContract?.id) ?? null
     : null;
@@ -125,12 +140,27 @@ export const HubScreen: React.FC<HubScreenProps> = ({
     activeContractDef?.nightMode && !save.activeContract?.completed
   );
 
+  const [ambienceEnabled, setAmbienceEnabled] = useState(true);
+
   useEffect(() => {
+    if (!ambienceEnabled) {
+      audioEngine.stopHubAmbience();
+      return;
+    }
     audioEngine.startHubAmbience();
+    const unlockOnce = () => {
+      audioEngine.unlock();
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+    };
+    window.addEventListener('pointerdown', unlockOnce, { once: true });
+    window.addEventListener('keydown', unlockOnce, { once: true });
     return () => {
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
       audioEngine.stopHubAmbience();
     };
-  }, []);
+  }, [ambienceEnabled]);
 
   useEffect(() => {
     if (tab !== 'wardrobe') return;
@@ -225,8 +255,14 @@ export const HubScreen: React.FC<HubScreenProps> = ({
               <h1 className="font-display text-xl font-extrabold text-[#facc15]">
                 Mapa Osiedla
               </h1>
-              <span className="text-xs font-semibold text-[#9aa5b8]">
-                {player.name} · {CLASSES[player.classId].name} · Poz. {player.level}
+              <span className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-[#9aa5b8]">
+                <span>{player.name}</span>
+                {player.activeTitle && (
+                  <span className="rounded border border-[#facc15]/60 bg-[#2a220d] px-1.5 py-0.5 font-display text-[10px] font-extrabold text-[#facc15]">
+                    «{player.activeTitle}»
+                  </span>
+                )}
+                <span>· {CLASSES[player.classId].name} · Poz. {player.level}</span>
               </span>
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs font-bold tabular-nums">
@@ -254,11 +290,32 @@ export const HubScreen: React.FC<HubScreenProps> = ({
 
           <div className="flex flex-wrap items-center gap-2">
             <button
+              onClick={() => {
+                const next = !ambienceEnabled;
+                setAmbienceEnabled(next);
+                if (next) audioEngine.triggerHubAmbienceSample();
+              }}
+              className={`comic-btn flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold whitespace-nowrap ${
+                ambienceEnabled
+                  ? 'bg-[#212736] text-[#38bdf8] hover:bg-[#2d364a]'
+                  : 'bg-[#1a1f2d] text-[#64748b] hover:bg-[#252d40]'
+              }`}
+              title="Odgłosy tła dyskontu (wózki, pies, drzwi, gołębie)"
+            >
+              {ambienceEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+              {ambienceEnabled ? 'Tło: Wł.' : 'Tło: Wył.'}
+            </button>
+            <button
               onClick={onOpenEncyclopedia}
               className="comic-btn flex items-center gap-1.5 rounded-lg bg-[#212736] px-3 py-2 text-xs font-bold text-[#f8fafc] hover:bg-[#2d364a] whitespace-nowrap"
             >
               <Award className="h-3.5 w-3.5 text-[#facc15]" />
-              Osiągnięcia
+              <span>Osiągnięcia</span>
+              {claimableAchievements > 0 && (
+                <span className="rounded-full bg-[#22c55e] px-1.5 py-0.5 font-mono text-[10px] font-extrabold leading-none text-[#052e16] tabular-nums">
+                  +{claimableAchievements}
+                </span>
+              )}
             </button>
             <button
               onClick={onManualSave}
@@ -391,6 +448,14 @@ export const HubScreen: React.FC<HubScreenProps> = ({
                   <Moon className="h-3.5 w-3.5 text-[#facc15]" />
                   Nocny patrol (1.6× Kaucja i XP)
                 </button>
+                {activeContractDef?.type === 'timed_rush' && (
+                  <div className="flex items-center gap-1.5 rounded-lg border border-[#38bdf8]/60 bg-[#0d1c2b] px-2.5 py-1.5 text-[11px] font-bold text-[#7dd3fc]">
+                    <Timer className="h-3.5 w-3.5 shrink-0 text-[#38bdf8]" />
+                    <span>
+                      Wyzwanie czasowe aktywne: 90 s, brak regen. kondycji między turami!
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -439,7 +504,11 @@ export const HubScreen: React.FC<HubScreenProps> = ({
                     className="flex items-center gap-2 rounded-lg border border-[#242b3d] bg-[#121620] px-2 py-1.5"
                   >
                     {slot.item ? (
-                      <PixelItemIcon kind={slot.item.visualKind} size={22} />
+                      <PixelItemIcon
+                        kind={slot.item.visualKind}
+                        size={22}
+                        variantId={player.weaponVariants?.[slot.item.id]}
+                      />
                     ) : (
                       <span className="h-[22px] w-[22px] shrink-0 rounded border border-dashed border-[#334155]" />
                     )}
@@ -469,7 +538,11 @@ export const HubScreen: React.FC<HubScreenProps> = ({
               {player.ownedItems.includes('sec_baton') && (
                 <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[#38bdf8]/50 bg-[#0d1c2b] px-2.5 py-1.5">
                   <div className="flex min-w-0 items-center gap-2">
-                    <PixelItemIcon kind="stun_baton" size={20} />
+                    <PixelItemIcon
+                      kind="stun_baton"
+                      size={20}
+                      variantId={player.weaponVariants?.sec_baton}
+                    />
                     <span className="truncate text-[11px] font-extrabold text-[#38bdf8]">
                       Paralizator Ochroniarza
                     </span>
@@ -594,6 +667,98 @@ export const HubScreen: React.FC<HubScreenProps> = ({
           </div>
         </section>
 
+        {/* Hall of Fame — Najlepsi Wojownicy Dzielnicy */}
+        <section className="comic-border rounded-xl bg-[#131722] px-3.5 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Trophy className="h-4 w-4 text-[#facc15]" />
+              <h2 className="font-display text-xs font-extrabold uppercase tracking-wide text-[#facc15]">
+                Hall of Fame — Najlepsi Wojownicy Dzielnicy
+              </h2>
+            </div>
+            <span className="font-mono text-[10px] font-semibold text-[#9aa5b8] tabular-nums">
+              Punkty: wygrane · bossy · medale · poziom
+            </span>
+          </div>
+
+          <div className="mt-2 overflow-x-auto">
+            <table className="w-full min-w-[520px] border-collapse text-left text-xs tabular-nums">
+              <thead>
+                <tr className="border-b border-[#252d40] text-[10px] font-bold uppercase tracking-wide text-[#64748b]">
+                  <th className="py-1 pr-2">#</th>
+                  <th className="py-1 pr-2">Wojownik</th>
+                  <th className="py-1 pr-2">Klasa</th>
+                  <th className="py-1 pr-2 text-right">Poz.</th>
+                  <th className="py-1 pr-2 text-right">Wygr.</th>
+                  <th className="py-1 pr-2 text-right">Bossy</th>
+                  <th className="py-1 pr-2 text-right">Medale</th>
+                  <th className="py-1 text-right text-[#facc15]">Punkty</th>
+                </tr>
+              </thead>
+              <tbody>
+                {hallOfFame.map((entry, idx) => {
+                  const rank = idx + 1;
+                  const rankBadgeClass =
+                    rank === 1
+                      ? 'bg-[#facc15] text-[#090b0f]'
+                      : rank === 2
+                        ? 'bg-[#cbd5e1] text-[#090b0f]'
+                        : rank === 3
+                          ? 'bg-[#fb923c] text-[#090b0f]'
+                          : 'bg-[#1e2433] text-[#9aa5b8]';
+                  return (
+                    <tr
+                      key={entry.id}
+                      className={`border-b border-[#1c2231] last:border-b-0 ${
+                        entry.isCurrent ? 'bg-[#1c283d] font-bold text-[#f8fafc]' : 'text-[#cbd5e1]'
+                      }`}
+                    >
+                      <td className="py-1.5 pr-2">
+                        <span
+                          className={`inline-flex h-5 w-5 items-center justify-center rounded border border-[#090b0f] font-mono text-[10px] font-extrabold ${rankBadgeClass}`}
+                        >
+                          {rank}
+                        </span>
+                      </td>
+                      <td className="py-1.5 pr-2">
+                        <span className="inline-flex flex-wrap items-center gap-1.5">
+                          <span className="truncate font-bold text-[#f8fafc]">{entry.name}</span>
+                          {entry.title && (
+                            <span className="text-[10px] font-bold text-[#facc15]">
+                              «{entry.title}»
+                            </span>
+                          )}
+                          {entry.isCurrent && (
+                            <span className="rounded bg-[#22c55e] px-1.5 py-0.5 text-[9px] font-extrabold text-[#052e16]">
+                              TY
+                            </span>
+                          )}
+                        </span>
+                      </td>
+                      <td className="py-1.5 pr-2 text-[11px] text-[#9aa5b8]">
+                        {CLASSES[entry.classId].name}
+                      </td>
+                      <td className="py-1.5 pr-2 text-right font-mono">{entry.level}</td>
+                      <td className="py-1.5 pr-2 text-right font-mono text-[#22c55e]">
+                        {entry.wins}
+                      </td>
+                      <td className="py-1.5 pr-2 text-right font-mono text-[#f97316]">
+                        {entry.bosses}
+                      </td>
+                      <td className="py-1.5 pr-2 text-right font-mono text-[#38bdf8]">
+                        {entry.medals}
+                      </td>
+                      <td className="py-1.5 text-right font-mono font-extrabold text-[#facc15]">
+                        {entry.score}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
         {/* Subpanel content */}
         <section className="comic-border-lg rounded-xl bg-[#181c26] p-4 sm:p-5">
           {tab === 'board' && (
@@ -611,24 +776,38 @@ export const HubScreen: React.FC<HubScreenProps> = ({
                   const isActive = save.activeContract?.id === c.id;
                   const isDone = save.completedContractIds.includes(c.id);
                   const isRareContract = Boolean(c.rewardRareMaterial);
+                  const isTimed = Boolean(c.noStaminaRegen);
+                  const isHighReward = c.rewardKaucja >= 300;
                   return (
                     <div
                       key={c.id}
                       className={`flex flex-col justify-between rounded-xl border-2 p-3.5 ${
                         isActive
                           ? 'border-[#facc15] bg-[#242c3e]'
-                          : isRareContract
-                            ? 'border-[#fb923c] bg-[#1c1512]'
-                            : 'border-[#090b0f] bg-[#121620]'
+                          : isHighReward
+                            ? 'border-[#eab308] bg-[#221c10]'
+                            : isTimed
+                              ? 'border-[#38bdf8] bg-[#101c2a]'
+                              : isRareContract
+                                ? 'border-[#fb923c] bg-[#1c1512]'
+                                : 'border-[#090b0f] bg-[#121620]'
                       }`}
                     >
                       <div>
                         <div className="flex items-start justify-between gap-2">
                           <h3
-                            className={`font-display text-sm font-extrabold ${
-                              isRareContract ? 'text-[#fb923c]' : 'text-[#f8fafc]'
+                            className={`flex items-center gap-1.5 font-display text-sm font-extrabold ${
+                              isHighReward
+                                ? 'text-[#facc15]'
+                                : isTimed
+                                  ? 'text-[#38bdf8]'
+                                  : isRareContract
+                                    ? 'text-[#fb923c]'
+                                    : 'text-[#f8fafc]'
                             }`}
                           >
+                            {isTimed && <Timer className="h-4 w-4 shrink-0" />}
+                            {isHighReward && <Trophy className="h-4 w-4 shrink-0 text-[#facc15]" />}
                             {c.title}
                           </h3>
                           <span
@@ -637,18 +816,42 @@ export const HubScreen: React.FC<HubScreenProps> = ({
                                 ? 'text-[#22c55e]'
                                 : isActive
                                   ? 'text-[#facc15]'
-                                  : isRareContract
-                                    ? 'text-[#fb923c]'
-                                    : 'text-[#64748b]'
+                                  : isHighReward
+                                    ? 'text-[#facc15]'
+                                    : isTimed
+                                      ? 'text-[#38bdf8]'
+                                      : isRareContract
+                                        ? 'text-[#fb923c]'
+                                        : 'text-[#64748b]'
                             }`}
                           >
-                            {isDone ? 'Wykonane' : isActive ? 'Aktywne' : isRareContract ? 'Rzadka nagroda' : 'Dostępne'}
+                            {isDone
+                              ? 'Wykonane'
+                              : isActive
+                                ? 'Aktywne'
+                                : isHighReward
+                                  ? 'Wysoka nagroda'
+                                  : isTimed
+                                    ? 'Wyzwanie'
+                                    : isRareContract
+                                      ? 'Rzadka nagroda'
+                                      : 'Dostępne'}
                           </span>
                         </div>
                         <p className="mt-1.5 text-xs leading-relaxed text-[#cbd5e1]">{c.desc}</p>
                         <div className="mt-2 text-[11px] font-semibold text-[#38bdf8]">
                           Cel: {c.goalText}
                         </div>
+                        {isHighReward && (
+                          <div className="mt-1.5 inline-flex items-center gap-1 rounded bg-[#36280d] px-2 py-0.5 font-mono text-[10px] font-bold text-[#fde047] tabular-nums">
+                            DUŻA PULA: {c.rewardKaucja} PLN · {c.rewardBottles} butelek
+                          </div>
+                        )}
+                        {isTimed && (
+                          <div className="mt-1.5 inline-flex items-center gap-1 rounded bg-[#0c273d] px-2 py-0.5 font-mono text-[10px] font-bold text-[#7dd3fc] tabular-nums">
+                            {c.timeLimitSec} s · 0 regen. kondycji / turę
+                          </div>
+                        )}
                         {isActive && save.activeContract && c.type === 'kaucjomat' && (
                           <div className="mt-1 font-mono text-[11px] text-[#facc15] tabular-nums">
                             Butelki: {save.activeContract.progress}/{c.bottlesTarget} · Dług/PLN:{' '}
@@ -657,19 +860,31 @@ export const HubScreen: React.FC<HubScreenProps> = ({
                         )}
                       </div>
 
-                      <div className="mt-3 flex items-center justify-between border-t border-[#2d3548] pt-2.5">
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#2d3548] pt-2.5">
                         <span className="font-mono text-[11px] font-bold text-[#facc15] tabular-nums">
                           +{c.rewardKaucja} PLN · +{c.rewardBottles} but.
                           {c.rewardDiscountPct ? ` · -${c.rewardDiscountPct}%` : ''}
                           {c.rewardRareMaterial ? ` · +${c.rewardRareMaterial} rzadki surowiec` : ''}
                         </span>
-                        <button
-                          onClick={() => onSelectContract(c.id)}
-                          disabled={isActive}
-                          className="comic-btn rounded-lg bg-[#212736] px-2.5 py-1 text-[11px] font-bold text-[#f8fafc] hover:bg-[#2d364a]"
-                        >
-                          {isActive ? 'Wybrane' : isDone ? 'Powtórz' : 'Przyjmij'}
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          {isTimed && (
+                            <button
+                              onClick={() => onStartFight({ nightMode: false, timedChallenge: true })}
+                              disabled={player.arrested}
+                              className="comic-btn flex items-center gap-1 rounded-lg bg-[#38bdf8] px-2.5 py-1 text-[11px] font-extrabold text-[#082f49] whitespace-nowrap hover:bg-[#7dd3fc]"
+                            >
+                              <Timer className="h-3 w-3" />
+                              Start
+                            </button>
+                          )}
+                          <button
+                            onClick={() => onSelectContract(c.id)}
+                            disabled={isActive}
+                            className="comic-btn rounded-lg bg-[#212736] px-2.5 py-1 text-[11px] font-bold text-[#f8fafc] whitespace-nowrap hover:bg-[#2d364a]"
+                          >
+                            {isActive ? 'Wybrane' : isDone ? 'Powtórz' : 'Przyjmij'}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -707,6 +922,11 @@ export const HubScreen: React.FC<HubScreenProps> = ({
                   const inOther =
                     player.equipped.armor === id || player.equipped.ammo === id;
                   const isEquipped = inMain || inOff || inOther;
+                  const supportsColor = item.slot === 'weapon' || item.slot === 'ammo';
+                  const selectedVariantId = player.weaponVariants?.[id] ?? 'default';
+                  const selectedVariant =
+                    WEAPON_COLOR_VARIANTS.find((v) => v.id === selectedVariantId) ??
+                    WEAPON_COLOR_VARIANTS[0];
 
                   return (
                     <div
@@ -716,7 +936,11 @@ export const HubScreen: React.FC<HubScreenProps> = ({
                       <div>
                         <div className="flex items-start gap-2.5">
                           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border-2 border-[#090b0f] bg-[#1b2231]">
-                            <PixelItemIcon kind={item.visualKind} size={30} />
+                            <PixelItemIcon
+                              kind={item.visualKind}
+                              size={30}
+                              variantId={supportsColor ? selectedVariantId : undefined}
+                            />
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-start justify-between gap-2">
@@ -736,6 +960,39 @@ export const HubScreen: React.FC<HubScreenProps> = ({
                           {item.rangedBonus ? `Rzut +${item.rangedBonus} ` : ''}
                           {item.oneHanded ? '· Jednoręczna' : ''}
                         </div>
+
+                        {supportsColor && (
+                          <div className="mt-2.5 rounded-lg border border-[#242b3d] bg-[#0e121b] px-2.5 py-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10px] font-bold text-[#9aa5b8]">
+                                Kolor ikony:{' '}
+                                <span style={{ color: selectedVariant.hex }}>
+                                  {selectedVariant.label}
+                                </span>
+                              </span>
+                            </div>
+                            <div className="mt-1.5 flex items-center gap-1.5">
+                              {WEAPON_COLOR_VARIANTS.map((variant) => {
+                                const isActive = selectedVariantId === variant.id;
+                                return (
+                                  <button
+                                    key={variant.id}
+                                    type="button"
+                                    onClick={() => onSetWeaponVariant(id, variant.id)}
+                                    title={variant.label}
+                                    aria-label={`Kolor ${variant.label} dla ${item.name}`}
+                                    className={`h-5 w-5 rounded-full border-2 transition-transform hover:scale-110 ${
+                                      isActive
+                                        ? 'scale-110 border-[#f8fafc] ring-2 ring-[#facc15]'
+                                        : 'border-[#090b0f] opacity-80 hover:opacity-100'
+                                    }`}
+                                    style={{ backgroundColor: variant.hex }}
+                                  />
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
                       </div>
 
                       <div className="mt-3 flex flex-wrap gap-1.5">

@@ -7,30 +7,39 @@ import {
   Lock,
   Medal,
   Moon,
+  Recycle,
   ShieldCheck,
   Sparkles,
   Swords,
+  Trophy,
   X,
 } from 'lucide-react';
 import {
   BOSS_TRACKSUIT_UNLOCKS,
   CLASSES,
   CONTRACTS,
+  DISTRICT_ACHIEVEMENTS,
   DISTRICT_MEDALS,
   ENEMIES,
   ITEMS,
 } from '../game/data';
-import { getUnlockedMedalIds } from '../game/persistence';
+import {
+  getAchievementProgress,
+  getClaimableAchievementCount,
+  getUnlockedMedalIds,
+} from '../game/persistence';
 import type { EncyclopediaState, SaveData } from '../game/types';
 import { PixelItemIcon } from './PixelItemIcon';
 
 interface EncyclopediaModalProps {
   encyclopedia: EncyclopediaState;
   save?: SaveData | null;
+  onClaimAchievement?: (achId: string) => void;
+  onEquipTitle?: (title: string | null) => void;
   onClose: () => void;
 }
 
-type EncTab = 'medals' | 'history' | 'beasts' | 'enemies' | 'items';
+type EncTab = 'achievements' | 'medals' | 'history' | 'beasts' | 'enemies' | 'items';
 
 function formatDatePl(iso: string): string {
   try {
@@ -48,14 +57,21 @@ function formatDatePl(iso: string): string {
 export const EncyclopediaModal: React.FC<EncyclopediaModalProps> = ({
   encyclopedia,
   save = null,
+  onClaimAchievement,
+  onEquipTitle,
   onClose,
 }) => {
-  const [tab, setTab] = useState<EncTab>('medals');
+  const [tab, setTab] = useState<EncTab>('achievements');
 
   const beasts = Object.values(CLASSES).map((c) => c.beast);
   const allItems = Object.values(ITEMS).filter((i) => i.id !== 'wpn_fist' && i.id !== 'arm_basic');
   const history = save?.contractHistory ?? [];
   const unlockedMedals = save ? getUnlockedMedalIds(save) : [];
+  const claimableCount = save ? getClaimableAchievementCount(save) : 0;
+  const unlockedAchCount = save
+    ? DISTRICT_ACHIEVEMENTS.filter((d) => getAchievementProgress(save, d).unlocked).length
+    : 0;
+  const activeTitle = save?.player.activeTitle ?? null;
   const legacyCompleted =
     history.length === 0 && (save?.completedContractIds.length ?? 0) > 0
       ? save!.completedContractIds
@@ -95,7 +111,8 @@ export const EncyclopediaModal: React.FC<EncyclopediaModalProps> = ({
               Osiągnięcia, Statystyki i Encyklopedia
             </h2>
             <p className="text-xs text-[#9aa5b8] tabular-nums">
-              Medale: {unlockedMedals.length}/{DISTRICT_MEDALS.length} · Bestie:{' '}
+              Osiągnięcia: {unlockedAchCount}/{DISTRICT_ACHIEVEMENTS.length} · Medale:{' '}
+              {unlockedMedals.length}/{DISTRICT_MEDALS.length} · Bestie:{' '}
               {encyclopedia.unlockedBeasts.length}/{beasts.length} · Rywale:{' '}
               {encyclopedia.unlockedEnemies.length}/{ENEMIES.length} · Fanty:{' '}
               {encyclopedia.unlockedItems.filter((id) => id !== 'wpn_fist' && id !== 'arm_basic').length}/{allItems.length}
@@ -113,28 +130,214 @@ export const EncyclopediaModal: React.FC<EncyclopediaModalProps> = ({
         <div className="flex flex-wrap gap-2 border-b border-[#2b3347] bg-[#141822] px-5 py-2.5">
           {(
             [
-              { id: 'medals', label: 'Medale z Dzielnicy' },
-              { id: 'history', label: 'Historia zleceń' },
-              { id: 'beasts', label: 'Osiedlowe Bestie' },
-              { id: 'enemies', label: 'Rywale i Bosowie' },
-              { id: 'items', label: 'Sprzęt i Fanty UFO' },
+              { id: 'achievements', label: 'Osiągnięcia Dzielnicy', badge: claimableCount },
+              { id: 'medals', label: 'Medale z Dzielnicy', badge: 0 },
+              { id: 'history', label: 'Historia zleceń', badge: 0 },
+              { id: 'beasts', label: 'Osiedlowe Bestie', badge: 0 },
+              { id: 'enemies', label: 'Rywale i Bosowie', badge: 0 },
+              { id: 'items', label: 'Sprzęt i Fanty UFO', badge: 0 },
             ] as const
           ).map((t) => (
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
-              className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+              className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
                 tab === t.id
                   ? 'bg-[#facc15] text-[#090b0f]'
                   : 'bg-[#212736] text-[#cbd5e1] hover:bg-[#2c3549]'
               }`}
             >
-              {t.label}
+              <span>{t.label}</span>
+              {t.badge > 0 && (
+                <span className="rounded-full bg-[#22c55e] px-1.5 py-0.5 font-mono text-[10px] font-extrabold leading-none text-[#052e16] tabular-nums">
+                  +{t.badge}
+                </span>
+              )}
             </button>
           ))}
         </div>
 
         <div className="custom-scroll flex-1 overflow-y-auto p-5">
+          {tab === 'achievements' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-[#090b0f] bg-[#121620] px-4 py-3 text-xs text-[#cbd5e1]">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                  <span>
+                    Zdobyte:{' '}
+                    <strong className="font-mono text-[#facc15] tabular-nums">
+                      {unlockedAchCount}/{DISTRICT_ACHIEVEMENTS.length}
+                    </strong>
+                  </span>
+                  <span>
+                    Do odbioru:{' '}
+                    <strong className="font-mono text-[#22c55e] tabular-nums">
+                      {claimableCount}
+                    </strong>
+                  </span>
+                  <span>
+                    Trafienia kryt.:{' '}
+                    <strong className="font-mono text-[#f97316] tabular-nums">
+                      {save?.player.totalCrits ?? 0}
+                    </strong>
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[#9aa5b8]">Aktywny tytuł:</span>
+                  {activeTitle ? (
+                    <>
+                      <span className="rounded-md border border-[#facc15]/60 bg-[#2a220d] px-2 py-0.5 font-display text-[11px] font-extrabold text-[#facc15]">
+                        «{activeTitle}»
+                      </span>
+                      {onEquipTitle && (
+                        <button
+                          type="button"
+                          onClick={() => onEquipTitle(null)}
+                          className="rounded-md bg-[#242b3d] px-2 py-0.5 text-[10px] font-bold text-[#cbd5e1] hover:bg-[#313b54] whitespace-nowrap"
+                        >
+                          Zdejmij
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <span className="font-semibold text-[#64748b]">Brak</span>
+                  )}
+                </div>
+              </div>
+
+              {!save ? (
+                <div className="rounded-xl border-2 border-[#090b0f] bg-[#121620] p-5 text-center text-xs text-[#9aa5b8]">
+                  Rozpocznij grę, aby zdobywać Osiągnięcia Dzielnicy, odbierać butelki i odblokowywać
+                  unikalne tytuły dla postaci.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {DISTRICT_ACHIEVEMENTS.map((def) => {
+                    const prog = getAchievementProgress(save, def);
+                    const pct = Math.max(
+                      0,
+                      Math.min(100, Math.round((prog.current / def.target) * 100))
+                    );
+                    const isEquipped = activeTitle === def.rewardTitle;
+                    const canClaim = prog.unlocked && !prog.claimed;
+
+                    return (
+                      <div
+                        key={def.id}
+                        className={`flex flex-col justify-between rounded-xl border-2 p-4 transition-colors ${
+                          canClaim
+                            ? 'border-[#22c55e] bg-[#12261e]'
+                            : prog.unlocked
+                              ? 'border-[#facc15] bg-[#202738]'
+                              : 'border-[#090b0f] bg-[#121620] opacity-85'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-start gap-3">
+                            <div
+                              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 border-[#090b0f] ${
+                                prog.unlocked ? '' : 'grayscale opacity-50'
+                              }`}
+                              style={{ backgroundColor: prog.unlocked ? def.color : '#334155' }}
+                            >
+                              {prog.unlocked ? (
+                                <Trophy className="h-5 w-5 text-[#090b0f]" />
+                              ) : (
+                                <Lock className="h-4 w-4 text-[#cbd5e1]" />
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-start justify-between gap-2">
+                                <h3 className="font-display text-sm font-extrabold leading-tight text-[#f8fafc]">
+                                  {def.title}
+                                </h3>
+                                <span
+                                  className={`shrink-0 font-mono text-[10px] font-extrabold tabular-nums ${
+                                    prog.claimed
+                                      ? 'text-[#facc15]'
+                                      : canClaim
+                                        ? 'text-[#4ade80]'
+                                        : 'text-[#64748b]'
+                                  }`}
+                                >
+                                  {prog.claimed
+                                    ? 'Odebrane'
+                                    : canClaim
+                                      ? 'Gotowe!'
+                                      : `${prog.current}/${prog.target}`}
+                                </span>
+                              </div>
+                              <div
+                                className="mt-0.5 text-[11px] font-bold"
+                                style={{ color: prog.unlocked ? def.color : '#9aa5b8' }}
+                              >
+                                {def.conditionText}
+                              </div>
+                            </div>
+                          </div>
+
+                          <p className="mt-2 text-xs leading-relaxed text-[#cbd5e1]">{def.desc}</p>
+
+                          {/* Progress bar */}
+                          <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full border border-[#090b0f] bg-[#0a0d13]">
+                            <div
+                              className="h-full transition-[width] duration-300"
+                              style={{
+                                width: `${pct}%`,
+                                backgroundColor: prog.unlocked ? def.color : '#475569',
+                              }}
+                            />
+                          </div>
+
+                          {/* Reward badges */}
+                          <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px]">
+                            <span className="inline-flex items-center gap-1 rounded-md border border-[#14532d] bg-[#0f1d18] px-2 py-0.5 font-mono font-bold text-[#4ade80] tabular-nums">
+                              <Recycle className="h-3 w-3" />+{def.rewardBottles} but.
+                            </span>
+                            <span className="inline-flex items-center gap-1 rounded-md border border-[#854d0e] bg-[#241d0b] px-2 py-0.5 font-display font-bold text-[#facc15]">
+                              Tytuł: «{def.rewardTitle}»
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#2d3548] pt-2.5">
+                          {canClaim && onClaimAchievement && (
+                            <button
+                              type="button"
+                              onClick={() => onClaimAchievement(def.id)}
+                              className="comic-btn flex-1 rounded-lg bg-[#22c55e] px-3 py-1.5 text-xs font-extrabold text-[#052e16] whitespace-nowrap hover:bg-[#4ade80]"
+                            >
+                              Odbierz +{def.rewardBottles} but.
+                            </button>
+                          )}
+                          {prog.unlocked && onEquipTitle && (
+                            <button
+                              type="button"
+                              onClick={() => onEquipTitle(isEquipped ? null : def.rewardTitle)}
+                              className={`comic-btn rounded-lg px-3 py-1.5 text-xs font-extrabold whitespace-nowrap ${
+                                canClaim ? '' : 'flex-1'
+                              } ${
+                                isEquipped
+                                  ? 'bg-[#facc15] text-[#090b0f]'
+                                  : 'bg-[#212736] text-[#f8fafc] hover:bg-[#2d364a]'
+                              }`}
+                            >
+                              {isEquipped ? 'Aktywny ✓' : 'Załóż tytuł'}
+                            </button>
+                          )}
+                          {!prog.unlocked && (
+                            <span className="w-full text-center font-mono text-[11px] font-semibold text-[#64748b] tabular-nums">
+                              Postęp: {prog.current}/{prog.target} ({pct}%)
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           {tab === 'medals' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-[#090b0f] bg-[#121620] px-4 py-3 text-xs text-[#cbd5e1]">

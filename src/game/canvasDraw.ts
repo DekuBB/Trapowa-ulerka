@@ -51,7 +51,7 @@ export function createAmbientCart(): AmbientCart {
     x: -110,
     speed: 98,
     dir: 1,
-    waitTimer: 2.2,
+    waitTimer: 0.6,
     wheelAngle: 0,
   };
 }
@@ -1332,13 +1332,46 @@ export function drawParticles(ctx: CanvasRenderingContext2D, particles: CombatPa
     const alpha = Math.max(0, pt.life / pt.maxLife);
     ctx.save();
     ctx.globalAlpha = alpha;
+    ctx.translate(pt.x, pt.y);
     ctx.fillStyle = pt.color;
     ctx.strokeStyle = '#090b0f';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+
+    if (pt.shape === 'spark') {
+      const ang = Math.atan2(pt.vy, pt.vx);
+      ctx.rotate(ang);
+      ctx.lineWidth = 1.4;
+      const len = pt.size * 3.1;
+      const wid = Math.max(1.8, pt.size * 0.72);
+      ctx.beginPath();
+      ctx.moveTo(len, 0);
+      ctx.lineTo(0, -wid);
+      ctx.lineTo(-len * 0.55, 0);
+      ctx.lineTo(0, wid);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (pt.shape === 'star') {
+      ctx.rotate((1 - alpha) * 4.5);
+      ctx.lineWidth = 1.6;
+      const rOuter = pt.size * 1.9;
+      const rInner = pt.size * 0.62;
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const r = i % 2 === 0 ? rOuter : rInner;
+        const a = (i / 8) * Math.PI * 2;
+        if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, pt.size, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
     ctx.restore();
   }
 }
@@ -1429,19 +1462,96 @@ export function drawCritFlash(
 
 export function drawFloatTexts(ctx: CanvasRenderingContext2D, floats: CombatFloatText[]) {
   for (const f of floats) {
-    const lifeRatio = f.life / f.maxLife;
-    const alpha = Math.min(1, lifeRatio * 1.45);
-    const pop = lifeRatio > 0.82 ? 1 + (lifeRatio - 0.82) * 2.2 : 1;
+    const lifeRatio = Math.max(0, f.life / f.maxLife);
+    const age = 1 - lifeRatio;
+    const isCrit = f.style === 'crit';
+    const isCombo = f.style === 'combo';
+    const alpha = Math.min(1, lifeRatio * (isCrit ? 1.8 : 1.45));
+
+    // Elastic pop-in bounce for crits & combos
+    const pop = isCrit
+      ? age < 0.14
+        ? 0.55 + (age / 0.14) * 0.92
+        : age < 0.28
+          ? 1.47 - ((age - 0.14) / 0.14) * 0.34
+          : 1.13
+      : isCombo
+        ? age < 0.14
+          ? 0.7 + (age / 0.14) * 0.65
+          : 1.12
+        : lifeRatio > 0.82
+          ? 1 + (lifeRatio - 0.82) * 2.2
+          : 1;
+
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.font = `800 ${Math.round(26 * f.scale * pop)}px "Bricolage Grotesque", sans-serif`;
+    ctx.translate(f.x, f.y);
+    if (f.rot) ctx.rotate(f.rot);
+    else if (isCrit) ctx.rotate(-0.08 + Math.sin(age * 24) * 0.03 * lifeRatio);
+
+    const fontSize = Math.round((isCrit ? 30 : 26) * f.scale * pop);
+    ctx.font = `900 ${fontSize}px "Bricolage Grotesque", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.lineWidth = 6.5;
+
+    if (isCrit) {
+      const textW = Math.max(84, ctx.measureText(f.text).width);
+      const rx = textW * 0.68;
+      const ry = fontSize * 0.95;
+      const spikes = 14;
+      ctx.save();
+      ctx.fillStyle = '#ef4444';
+      ctx.strokeStyle = '#090b0f';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      for (let i = 0; i < spikes * 2; i++) {
+        const ang = (i / (spikes * 2)) * Math.PI * 2;
+        const mul = i % 2 === 0 ? 1.24 : 0.76;
+        const px = Math.cos(ang) * rx * mul;
+        const py = Math.sin(ang) * ry * mul;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner blazing gold star core
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      for (let i = 0; i < spikes * 2; i++) {
+        const ang = (i / (spikes * 2)) * Math.PI * 2 + 0.1;
+        const mul = i % 2 === 0 ? 0.92 : 0.58;
+        const px = Math.cos(ang) * rx * mul;
+        const py = Math.sin(ang) * ry * mul;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = isCrit ? 8.5 : 6.5;
     ctx.strokeStyle = '#090b0f';
-    ctx.strokeText(f.text, f.x, f.y);
-    ctx.fillStyle = f.color;
-    ctx.fillText(f.text, f.x, f.y);
+    ctx.strokeText(f.text, 0, 0);
+
+    if (isCrit) {
+      const grad = ctx.createLinearGradient(0, -fontSize * 0.55, 0, fontSize * 0.55);
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(0.45, '#fef08a');
+      grad.addColorStop(1, '#f97316');
+      ctx.fillStyle = grad;
+    } else if (isCombo) {
+      const grad = ctx.createLinearGradient(0, -fontSize * 0.5, 0, fontSize * 0.5);
+      grad.addColorStop(0, '#fef9c3');
+      grad.addColorStop(1, '#facc15');
+      ctx.fillStyle = grad;
+    } else {
+      ctx.fillStyle = f.color;
+    }
+    ctx.fillText(f.text, 0, 0);
     ctx.restore();
   }
 }

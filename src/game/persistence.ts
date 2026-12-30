@@ -1,4 +1,13 @@
-import { CLASSES, ENEMIES, GAME_CONSTANTS, ITEMS } from './data';
+import {
+  CLASSES,
+  DISTRICT_ACHIEVEMENTS,
+  ENEMIES,
+  GAME_CONSTANTS,
+  ITEMS,
+  WEAPON_COLOR_VARIANTS,
+  type DistrictAchievementDef,
+  type WeaponColorVariant,
+} from './data';
 import type {
   Appearance,
   AudioSettings,
@@ -143,6 +152,10 @@ export function createNewSave(
     wins: 0,
     losses: 0,
     noHealWins: 0,
+    totalCrits: 0,
+    activeTitle: null,
+    claimedAchievementIds: [],
+    weaponVariants: {},
     pawnDiscountPct: 0,
     sauceActive: false,
     ownedItems: Array.from(owned),
@@ -195,6 +208,15 @@ export function loadSave(): SaveData | null {
     }
     if (typeof parsed.player.noHealWins !== 'number') {
       parsed.player.noHealWins = 0;
+    }
+    if (typeof parsed.player.totalCrits !== 'number') {
+      parsed.player.totalCrits = 0;
+    }
+    if (!Array.isArray(parsed.player.claimedAchievementIds)) {
+      parsed.player.claimedAchievementIds = [];
+    }
+    if (!parsed.player.weaponVariants || typeof parsed.player.weaponVariants !== 'object') {
+      parsed.player.weaponVariants = {};
     }
     if (!Array.isArray(parsed.contractHistory)) {
       parsed.contractHistory = [];
@@ -309,3 +331,202 @@ export function getUnlockedMedalIds(save: SaveData): string[] {
   if (save.defeatedBossIds.length >= 2) unlocked.push('medal_boss_hunter');
   return unlocked;
 }
+
+export interface HallOfFameEntry {
+  id: string;
+  name: string;
+  title?: string | null;
+  classId: ClassId;
+  level: number;
+  wins: number;
+  bosses: number;
+  medals: number;
+  kaucja: number;
+  score: number;
+  isLegend?: boolean;
+  isCurrent?: boolean;
+}
+
+const LEGEND_FIGHTERS: HallOfFameEntry[] = [
+  {
+    id: 'legend_bozena',
+    name: 'Królowa Złomu Bożena',
+    classId: 'recykling',
+    level: 6,
+    wins: 11,
+    bosses: 4,
+    medals: 5,
+    kaucja: 920,
+    score: 11 * 120 + 4 * 250 + 6 * 90 + 5 * 150 + Math.floor(920 * 0.2),
+    isLegend: true,
+  },
+  {
+    id: 'legend_janusz',
+    name: 'Janusz z Bloku 4',
+    classId: 'kierownik',
+    level: 5,
+    wins: 8,
+    bosses: 3,
+    medals: 4,
+    kaucja: 640,
+    score: 8 * 120 + 3 * 250 + 5 * 90 + 4 * 150 + Math.floor(640 * 0.2),
+    isLegend: true,
+  },
+  {
+    id: 'legend_marek',
+    name: 'Marek Bez Kaucji',
+    classId: 'miotacz',
+    level: 4,
+    wins: 6,
+    bosses: 2,
+    medals: 3,
+    kaucja: 480,
+    score: 6 * 120 + 2 * 250 + 4 * 90 + 3 * 150 + Math.floor(480 * 0.2),
+    isLegend: true,
+  },
+  {
+    id: 'legend_szymek',
+    name: 'Szymek z Trzepaka',
+    classId: 'recykling',
+    level: 3,
+    wins: 4,
+    bosses: 1,
+    medals: 2,
+    kaucja: 280,
+    score: 4 * 120 + 1 * 250 + 3 * 90 + 2 * 150 + Math.floor(280 * 0.2),
+    isLegend: true,
+  },
+  {
+    id: 'legend_rysiek',
+    name: 'Rysiek Ortalion',
+    classId: 'kierownik',
+    level: 2,
+    wins: 2,
+    bosses: 0,
+    medals: 1,
+    kaucja: 160,
+    score: 2 * 120 + 0 * 250 + 2 * 90 + 1 * 150 + Math.floor(160 * 0.2),
+    isLegend: true,
+  },
+];
+
+export function computeHallScore(save: SaveData): number {
+  const medals = getUnlockedMedalIds(save).length;
+  const contracts = Math.max(
+    save.contractHistory?.length ?? 0,
+    save.completedContractIds.length
+  );
+  return (
+    save.player.wins * 120 +
+    save.defeatedBossIds.length * 250 +
+    save.player.level * 90 +
+    medals * 150 +
+    contracts * 100 +
+    Math.floor(save.player.kaucja * 0.2)
+  );
+}
+
+function loadRawHallOfFame(): HallOfFameEntry[] {
+  try {
+    const raw = localStorage.getItem(GAME_CONSTANTS.HALL_OF_FAME_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as HallOfFameEntry[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function upsertHallOfFame(save: SaveData): HallOfFameEntry[] {
+  const entryId = `player_${save.player.name.toLowerCase().replace(/[^a-z0-9ąćęłńóśźż]+/gi, '_')}`;
+  const entry: HallOfFameEntry = {
+    id: entryId,
+    name: save.player.name,
+    title: save.player.activeTitle ?? null,
+    classId: save.player.classId,
+    level: save.player.level,
+    wins: save.player.wins,
+    bosses: save.defeatedBossIds.length,
+    medals: getUnlockedMedalIds(save).length,
+    kaucja: save.player.kaucja,
+    score: computeHallScore(save),
+  };
+  const existing = loadRawHallOfFame().filter((e) => e.id !== entryId && !e.isLegend);
+  const next = [...existing, entry].sort((a, b) => b.score - a.score).slice(0, 12);
+  try {
+    localStorage.setItem(GAME_CONSTANTS.HALL_OF_FAME_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage quota issues
+  }
+  return next;
+}
+
+export function getHallOfFameLeaderboard(save: SaveData): HallOfFameEntry[] {
+  const currentId = `player_${save.player.name.toLowerCase().replace(/[^a-z0-9ąćęłńóśźż]+/gi, '_')}`;
+  const stored = loadRawHallOfFame().filter((e) => !e.isLegend && e.id !== currentId);
+  const current: HallOfFameEntry = {
+    id: currentId,
+    name: save.player.name,
+    title: save.player.activeTitle ?? null,
+    classId: save.player.classId,
+    level: save.player.level,
+    wins: save.player.wins,
+    bosses: save.defeatedBossIds.length,
+    medals: getUnlockedMedalIds(save).length,
+    kaucja: save.player.kaucja,
+    score: computeHallScore(save),
+    isCurrent: true,
+  };
+  return [...LEGEND_FIGHTERS, ...stored, current]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 8);
+}
+
+export function getAchievementProgress(save: SaveData, def: DistrictAchievementDef) {
+  let current = 0;
+  switch (def.metric) {
+    case 'wins':
+      current = save.player.wins;
+      break;
+    case 'crits':
+      current = save.player.totalCrits ?? 0;
+      break;
+    case 'no_heal':
+      current = save.player.noHealWins ?? 0;
+      break;
+    case 'contracts':
+      current = Math.max(
+        save.contractHistory?.length ?? 0,
+        save.completedContractIds.length
+      );
+      break;
+    case 'bosses':
+      current = save.defeatedBossIds.length;
+      break;
+    case 'level':
+      current = save.player.level;
+      break;
+    case 'kaucja':
+      current = save.player.kaucja;
+      break;
+  }
+  const claimed = (save.player.claimedAchievementIds ?? []).includes(def.id);
+  const unlocked = claimed || current >= def.target;
+  return { current: Math.min(current, def.target), target: def.target, unlocked, claimed };
+}
+
+export function getClaimableAchievementCount(save: SaveData): number {
+  return DISTRICT_ACHIEVEMENTS.filter((def) => {
+    const p = getAchievementProgress(save, def);
+    return p.unlocked && !p.claimed;
+  }).length;
+}
+
+export function getWeaponVariant(player: PlayerState, itemId?: string | null): WeaponColorVariant {
+  const variantId = itemId ? player.weaponVariants?.[itemId] : undefined;
+  return (
+    WEAPON_COLOR_VARIANTS.find((v) => v.id === variantId) ?? WEAPON_COLOR_VARIANTS[0]
+  );
+}
+
+
